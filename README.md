@@ -6,145 +6,145 @@ Download the Windows x64 packages from [GitHub Releases](https://github.com/Saka
 The self-contained package includes the runtime; the framework-dependent package requires
 the .NET 10 Desktop Runtime. Both contain the emulator, reference client, and protocol documents.
 
-Emulador visual de PCBs com porta RX/TX emulada. Cada placa "ligada" abre uma porta e uma
-janela mostrando a placa e seus periféricos.
+Visual PCB emulator with an emulated RX/TX port. Each board that is "powered on" opens a port and a
+window showing the board and its peripherals.
 
-É um app standalone, sem dependência de nenhuma testing suite: qualquer coisa que precise de
-PCBs virtuais pode conectar na porta emulada — uma testing suite para um módulo RX/TX, outro app
-de controle, um script. O `TestClient` incluído é só uma referência de como falar cada protocolo.
+It is a standalone app with no dependency on any testing suite: anything that needs
+virtual PCBs can connect to the emulated port — a testing suite for an RX/TX module, another
+control app, or a script. The included `TestClient` is simply a reference for communicating using each protocol.
 
-- **PCB-A** — protocolo raw ASCII. 16 LEDs RGBA em grid 4x4, com auto-desligamento opcional,
-  LCD de caracteres 20x4 com 5 slots de memória, e um painel de LED RGBA de 360x120 com
+- **PCB-A** — raw ASCII protocol. 16 RGBA LEDs in a 4x4 grid, with optional auto-off,
+  a 20x4 character LCD with 5 memory slots, and a 360x120 RGBA LED panel supporting
   POINT / LINE / RECT.
-- **PCB-B** — protocolo binário com framing. Grid 5x5 endereçável na ponta de um cabo flat,
-  com cor e tempo de aceso por LED.
+- **PCB-B** — framed binary protocol. An addressable 5x5 grid at the end of a ribbon cable,
+  with per-LED color and on-time.
 
-O que mudou em cada versão está em [GitHub Releases](https://github.com/Sakamoto0110/NekoPcbEmulator/releases).
+Changes in each version are listed in [GitHub Releases](https://github.com/Sakamoto0110/NekoPcbEmulator/releases).
 
-Solução .NET 10 / VS 2026 (`NekoPcbEmulator.slnx`).
+.NET 10 / VS 2026 solution (`NekoPcbEmulator.slnx`).
 
 ---
 
-## Consumindo de outro programa
+## Using from another program
 
-O caminho pra quem vai dirigir o emulador a partir de outro processo. O contrato de cada placa
-está em [Protocolos](#protocolos).
+The workflow for controlling the emulator from another process. Each board's contract
+is documented under [Protocols](#protocols).
 
-**1. Baixar.** Cada release `vX.Y.Z` publica:
+**1. Download.** Each `vX.Y.Z` release publishes:
 
-| Asset | Conteúdo |
+| Asset | Contents |
 |---|---|
-| `NekoPcbEmulator-X.Y.Z-win-x64-self-contained.zip` | não precisa de runtime |
-| `NekoPcbEmulator-X.Y.Z-win-x64-framework-dependent.zip` | precisa do .NET 10 Desktop Runtime |
-| `SHA256SUMS.txt` | uma linha `<sha256>  <arquivo>` por ZIP |
+| `NekoPcbEmulator-X.Y.Z-win-x64-self-contained.zip` | no runtime required |
+| `NekoPcbEmulator-X.Y.Z-win-x64-framework-dependent.zip` | requires the .NET 10 Desktop Runtime |
+| `SHA256SUMS.txt` | one `<sha256>  <file>` line per ZIP |
 
-URL: `https://github.com/Sakamoto0110/NekoPcbEmulator/releases/download/vX.Y.Z/<asset>`. Fixe uma
-versão e confira o hash. Dentro do ZIP os executáveis são `NekoPcbEmulator.App.exe` e
-`NekoPcbEmulator.TestClient.exe`. Só Windows x64, numa sessão com desktop.
+URL: `https://github.com/Sakamoto0110/NekoPcbEmulator/releases/download/vX.Y.Z/<asset>`. Pin a
+version and verify the hash. The executables inside the ZIP are `NekoPcbEmulator.App.exe` and
+`NekoPcbEmulator.TestClient.exe`. Windows x64 only, in a desktop session.
 
-**2. Subir.**
+**2. Start.**
 
 ```powershell
 NekoPcbEmulator.App.exe --power all --no-main --port-a 5001 --port-b 5002
 ```
 
-**3. Esperar ficar pronto.** Não há sinal de prontidão: tente conectar em cada porta até
-conseguir. As placas sobem em sequência, A e depois B, e só está pronto quando **todas** as que
-você pediu respondem. Pare de esperar se o processo sair, e use um timeout. Então confirme com quem
-está falando: `SYS ID;` na A, `GET_INFO` na B.
+**3. Wait until ready.** There is no readiness signal: retry connecting to each port until
+successful. Boards start sequentially, A followed by B, and the emulator is ready only when **all**
+requested boards respond. Stop waiting if the process exits, and use a timeout. Then confirm which board
+you are talking to: `SYS ID;` on A, `GET_INFO` on B.
 
-**4. Encerrar.** Finalize o processo, ou feche a última janela de placa quando usar `--no-main`: o
-app sai com código 0. Nenhum estado é salvo em disco: cada processo começa com as placas zeradas.
+**4. Shut down.** Terminate the process, or close the last board window when using `--no-main`: the
+app exits with code 0. No state is saved to disk: each process starts with the boards reset.
 
-O que convém saber antes de depender disso:
+What to know before relying on this:
 
-- **Placa que não liga no startup não abre diálogo.** As outras ainda são tentadas, e cada falha
-  (porta ocupada, por exemplo) sai no log e no stderr: `PCB-A: power on failed: <motivo>`. Com
-  `--no-main` o processo então fecha tudo e sai com código **2**, e uma placa que já tinha subido
-  pode aceitar conexões por um instante antes disso. Sem `--no-main`, o launcher continua aberto
-  com as placas que subiram.
-- **As três falhas da 1.2.0 foram corrigidas na 1.2.1:** lá a porta ocupada abria um diálogo modal,
-  o 8º cliente de um named pipe ficava sem resposta e fechar a última placa com `--no-main`
-  derrubava o app (`0xC00000FD`). Fixe a 1.2.1 ou mais nova.
-- Flags desconhecidas, ou sem um valor válido, são **ignoradas em silêncio** e vale o default.
-  Use portas de 1 a 65535; `0` deixa o sistema escolher, e a porta só aparece na janela e no log.
-- TCP escuta **só em `127.0.0.1`**. Não é acessível de outra máquina.
-- **O estado é da placa, não da conexão.** Todos os clientes veem e alteram a mesma placa, e
-  desconectar não limpa nada. Desligar e religar a placa no launcher também preserva o estado.
-  Comece cada execução com `SYS RESET;` na A e `CLEAR_ALL` na B.
-- **A resposta vai só para quem perguntou.** Não há broadcast nem mensagem não solicitada.
-- Um cliente por teste é o mais simples. Named pipe atende no máximo **8 clientes simultâneos**
-  por placa; um 9º recebe "pipe ocupado" até alguém sair. Com `--pipe`, rode uma única instância do
-  emulador por máquina, porque os nomes são fixos.
+- **A board that fails to power on at startup does not open a dialog.** The other boards are still attempted, and each failure
+  (a busy port, for example) is written to the log and stderr: `PCB-A: power on failed: <reason>`. With
+  `--no-main`, the process then closes everything and exits with code **2**, and a board that already started
+  may briefly accept connections before that happens. Without `--no-main`, the launcher stays open
+  with the boards that started successfully.
+- **The three 1.2.0 failures were fixed in 1.2.1:** in 1.2.0, a busy port opened a modal dialog,
+  the 8th named pipe client received no response, and closing the last board with `--no-main`
+  crashed the app (`0xC00000FD`). Pin version 1.2.1 or newer.
+- Unknown flags, or flags without a valid value, are **silently ignored**, and the default applies.
+  Use ports from 1 to 65535; `0` lets the system choose, and the port appears only in the window and log.
+- TCP listens **only on `127.0.0.1`**. It is not accessible from another machine.
+- **State belongs to the board, not the connection.** All clients view and modify the same board, and
+  disconnecting clears nothing. Powering the board off and on again in the launcher also preserves its state.
+  Start each run with `SYS RESET;` on A and `CLEAR_ALL` on B.
+- **Responses go only to the requester.** There are no broadcasts or unsolicited messages.
+- One client per test is simplest. Named pipes serve at most **8 simultaneous clients**
+  per board; a 9th gets "pipe busy" until someone disconnects. With `--pipe`, run a single emulator
+  instance per machine, because the names are fixed.
 
 ---
 
-## Rodando a partir do código
+## Running from source
 
 ```bash
 dotnet run --project src/NekoPcbEmulator.App
 ```
 
-O launcher abre com um card por placa. **POWER ON** abre a porta e a janela da placa; fechar a
-janela desliga a placa e libera a porta.
+The launcher opens with one card per board. **POWER ON** opens the port and the board window; closing the
+window powers off the board and releases the port.
 
-Pra subir tudo já ligado (útil em CI ou script de teste):
+To start with everything already powered on (useful in CI or test scripts):
 
 ```bash
 dotnet run --project src/NekoPcbEmulator.App -- --power all
 ```
 
-| Flag | Efeito |
+| Flag | Effect |
 |------|--------|
-| `--power a` \| `b` \| `all` | liga as placas no startup |
-| `--port-a <n>` / `--port-b <n>` | portas TCP (default 5001 / 5002) |
-| `--pipe` | usa named pipe em vez de TCP, nas duas placas |
-| `--serial` / `--com0com` | usa portas seriais nas duas placas; cada porta é validada quando a placa liga |
-| `--com-a <nome>` / `--com-b <nome>` | portas seriais do lado do emulador (default COM5 / COM4) |
-| `--no-main` / `--hide-launcher` | esconde o launcher e mantém as placas; só tem efeito junto com `--power`. Se uma placa pedida não liga, sai com código 2; fechar a última placa encerra o app |
+| `--power a` \| `b` \| `all` | powers on the boards at startup |
+| `--port-a <n>` / `--port-b <n>` | TCP ports (default 5001 / 5002) |
+| `--pipe` | uses named pipes instead of TCP for both boards |
+| `--serial` / `--com0com` | uses serial ports for both boards; each port is validated when the board powers on |
+| `--com-a <name>` / `--com-b <name>` | emulator-side serial ports (default COM5 / COM4) |
+| `--no-main` / `--hide-launcher` | hides the launcher and keeps the boards open; only takes effect with `--power`. If a requested board fails to power on, exits with code 2; closing the last board exits the app |
 
-Dentro de uma janela de placa, **F5** reseta aquela placa.
+Inside a board window, **F5** resets that board.
 
-## Enviando comandos pela própria janela
+## Sending commands from the board window
 
-Passar o mouse sobre um periférico abre o menu dos comandos que ele aceita; escolher um abre
-um diálogo com as propriedades, um preview do que vai ser enviado, e os botões **Send to
-board** / **Cancel**.
+Hovering over a peripheral opens a menu of the commands it accepts; selecting one opens
+a dialog with its properties, a preview of what will be sent, and the **Send to
+board** / **Cancel** buttons.
 
-| Periférico | Comandos |
+| Peripheral | Commands |
 |---|---|
-| PCB-A · cada `LIGHT[i]` | `LIGHT` (cor + estado + auto-off opcional) |
+| PCB-A · each `LIGHT[i]` | `LIGHT` (color + state + optional auto-off) |
 | PCB-A · LCD | `TEXT`, `SHOW`, `CLR`, `SAVE`, `LOAD` |
-| PCB-A · controlador U1 | `SYS PING`, `SYS ID`, `SYS STAT`, `SYS RESET` |
-| PCB-B · cada LED da grid | `LED_SET` (cor + tempo), `LED_CLEAR` |
-| PCB-B · controlador U1 | `SET_ALL`, `SET_MASK`, `CLEAR_ALL`, `PING`, `GET_STATE`, `GET_INFO` |
+| PCB-A · U1 controller | `SYS PING`, `SYS ID`, `SYS STAT`, `SYS RESET` |
+| PCB-B · each grid LED | `LED_SET` (color + time), `LED_CLEAR` |
+| PCB-B · U1 controller | `SET_ALL`, `SET_MASK`, `CLEAR_ALL`, `PING`, `GET_STATE`, `GET_INFO` |
 
-O painel de pixels não tem menu de propósito: comandos de desenho não cabem bem num
-formulário e rendem muito mais scriptados.
+The pixel panel intentionally has no menu: drawing commands do not fit well in a
+form and are much more useful in scripts.
 
-O comando **não** chama a API do dispositivo direto — ele é montado como mensagem de
-protocolo e injetado por uma conexão de loopback, então passa pelo mesmo parser, validação e
-log que uma mensagem vinda do socket. Uma cor inválida digitada para a PCB-A vira um `ERR`, e um
-bit de máscara acima do 24 na PCB-B vira um `NAK`, no log de tráfego, exatamente como viria da
-rede. O preview mostra os bytes reais
-porque é gerado pelo mesmo encoder que produz o que sai na porta.
+The command does **not** call the device API directly — it is assembled as a protocol
+message and injected through a loopback connection, so it goes through the same parser, validation, and
+logging as a message arriving from the socket. An invalid color entered for PCB-A produces an `ERR`, and a
+mask bit above bit 24 on PCB-B produces a `NAK` in the traffic log, exactly as it would from the
+network. The preview shows the actual bytes
+because it is generated by the same encoder that produces what goes out through the port.
 
-## Cliente de teste
+## Test client
 
-Conecta na placa, roda uma sequência scriptada ou abre um prompt interativo. Serve tanto de
-smoke test quanto de referência de como falar cada protocolo.
+Connects to the board, runs a scripted sequence, or opens an interactive prompt. Serves as both
+a smoke test and a reference for communicating using each protocol.
 
 ```bash
 dotnet run --project src/NekoPcbEmulator.TestClient -- a --demo
 dotnet run --project src/NekoPcbEmulator.TestClient -- b --demo
-dotnet run --project src/NekoPcbEmulator.TestClient -- a           # prompt ASCII
-dotnet run --project src/NekoPcbEmulator.TestClient -- b           # prompt binário
+dotnet run --project src/NekoPcbEmulator.TestClient -- a           # ASCII prompt
+dotnet run --project src/NekoPcbEmulator.TestClient -- b           # binary prompt
 dotnet run --project src/NekoPcbEmulator.TestClient -- a --pipe    # via named pipe
 ```
 
-Juntos, os dois demos exercitam de propósito os caminhos de erro (índice fora do range, comando
-desconhecido, tamanho errado, CRC corrompido) — é o que você quer ver o RX da sua framework
-lidando.
+Together, the two demos deliberately exercise error paths (out-of-range index, unknown
+command, incorrect length, corrupted CRC) — these are the cases you want to see your framework's RX
+handling.
 
 ---
 
@@ -198,37 +198,37 @@ dotnet build NekoPcbEmulator.slnx -c Release -warnaserror
 ./.github/scripts/Test-Published.ps1
 ```
 
-## Publicando single file
+## Publishing a single file
 
-**Self-contained** — um `.exe` e nada mais, roda em máquina sem runtime instalado:
+**Self-contained** — a single `.exe` and nothing else, runs on machines with no runtime installed:
 
 ```bash
 dotnet publish src/NekoPcbEmulator.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish/self-contained
 ```
 
-**Framework-dependent** — exige o .NET 10 Desktop Runtime, mas fica ~70× menor:
+**Framework-dependent** — requires the .NET 10 Desktop Runtime, but is ~70× smaller:
 
 ```bash
 dotnet publish src/NekoPcbEmulator.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish/framework-dependent
 ```
 
-Trocando `NekoPcbEmulator.App` por `NekoPcbEmulator.TestClient` publica o cliente do mesmo jeito.
+Replacing `NekoPcbEmulator.App` with `NekoPcbEmulator.TestClient` publishes the client the same way.
 
 | | App | TestClient |
 |---|---|---|
-| self-contained | 49,5 MB | 35,9 MB |
-| framework-dependent | 0,7 MB | 0,4 MB |
+| self-contained | 49.5 MB | 35.9 MB |
+| framework-dependent | 0.7 MB | 0.4 MB |
 
-Quatro detalhes que não são óbvios:
+Four details that are not obvious:
 
-- `IncludeNativeLibrariesForSelfExtract` é obrigatório no self-contained. Sem ele as DLLs
-  nativas ficam soltas ao lado do executável e não é single file de verdade.
-- `EnableCompressionInSingleFile` só vale com self-contained — no framework-dependent o SDK
-  falha com `NETSDK1176`.
-- `PublishTrimmed` fica **desligado** de propósito: WinForms depende muito de reflection e o
-  trimming quebra o app em runtime, não em build.
-- O ícone é embutido como recurso e lido do manifest, não de arquivo. É isso que faz a barra
-  de título continuar certa dentro do bundle, onde não existe `.ico` ao lado do executável.
+- `IncludeNativeLibrariesForSelfExtract` is required for self-contained publishing. Without it, the native
+  DLLs remain as separate files alongside the executable, so it is not truly a single file.
+- `EnableCompressionInSingleFile` applies only to self-contained publishing — for framework-dependent publishing, the SDK
+  fails with `NETSDK1176`.
+- `PublishTrimmed` is intentionally **disabled**: WinForms relies heavily on reflection, and
+  trimming breaks the app at runtime, not at build time.
+- The icon is embedded as a resource and read from the manifest, not from a file. This keeps the title
+  bar correct inside the bundle, where there is no `.ico` alongside the executable.
 
 ---
 
@@ -303,78 +303,78 @@ ports do not inherently require these com0com-specific security changes.
 
 ---
 
-## Protocolos
+## Protocols
 
-- [`docs/protocol-a.md`](docs/protocol-a.md) — raw ASCII, statements terminados em `;`
-  (`ASCII/1.1`: 16 LEDs e tempo opcional no `LIGHT`; histórico de versões no documento)
-- [`docs/protocol-b.md`](docs/protocol-b.md) — frames binários com CRC-16/CCITT-FALSE (versão 1)
+- [`docs/protocol-a.md`](docs/protocol-a.md) — raw ASCII, statements terminated by `;`
+  (`ASCII/1.1`: 16 LEDs and optional time in `LIGHT`; version history in the document)
+- [`docs/protocol-b.md`](docs/protocol-b.md) — binary frames with CRC-16/CCITT-FALSE (version 1)
 
-Resumo do que dá pra assumir nos dois:
+Summary of what you can assume for both:
 
-- **Toda requisição bem formada gera exatamente uma resposta, na ordem de chegada.** Na B a
-  correlação é explícita (o `SEQ` é ecoado); na A é só pela ordem. Bytes que não formam uma
-  requisição têm regras próprias em cada documento.
-- Erros são reportados, não engolidos — cada um com um **código estável**. O texto que acompanha
-  o código na A é informativo e pode mudar: decida pelo código.
-- Não há timeout: uma mensagem incompleta espera o resto, e é descartada se o cliente desconectar.
-- Uma leitura pode trazer várias respostas juntas, ou só um pedaço de uma. Enquadre pelo
-  protocolo, nunca por leitura.
-- Os contadores de comandos, erros e ruído aparecem no silkscreen da placa, então dá pra
-  verificar visualmente sem ler log.
+- **Every well-formed request produces exactly one response, in arrival order.** On B,
+  correlation is explicit (`SEQ` is echoed); on A, it relies only on order. Bytes that do not form a
+  request have their own rules in each document.
+- Errors are reported, not swallowed — each has a **stable code**. The text accompanying
+  the code on A is informational and may change: make decisions based on the code.
+- There is no timeout: an incomplete message waits for the rest and is discarded if the client disconnects.
+- A read may return several responses together, or only part of one. Frame messages according to the
+  protocol, never by read boundaries.
+- Command, error, and noise counters appear on the board's silkscreen, so you can
+  check them visually without reading the log.
 
 ---
 
-## Estrutura
+## Structure
 
 ```
 NekoPcbEmulator.slnx
-├── src/NekoPcbEmulator.Core/            net10.0 — sem dependência de UI
-│   ├── Rgba.cs                 cor RGBA 0xRRGGBBAA + composição
-│   ├── LogSink.cs              buffer de log lock-free
-│   ├── PcbHost.cs              liga dispositivo + porta ("ligar a placa")
+├── src/NekoPcbEmulator.Core/            net10.0 — no UI dependency
+│   ├── Rgba.cs                 RGBA color 0xRRGGBBAA + compositing
+│   ├── LogSink.cs              lock-free log buffer
+│   ├── PcbHost.cs              connects device + port ("powering on the board")
 │   ├── Transport/              TCP, named pipe, and serial over a shared base
 │   └── Devices/
-│       ├── PcbA/               parser ASCII, indicadores, LCD, painel de pixels
-│       └── PcbB/               framing binário, CRC16, grid de LEDs
+│       ├── PcbA/               ASCII parser, indicators, LCD, pixel panel
+│       └── PcbB/               binary framing, CRC16, LED grid
 ├── src/NekoPcbEmulator.App/             net10.0-windows — WinForms
-│   ├── Forms/                  launcher, janela de placa, card, diálogo de comando
-│   ├── Interaction/            catálogo de comandos de cada periférico
-│   └── Rendering/              desenho das placas
-├── src/NekoPcbEmulator.TestClient/      net10.0 — cliente de referência
-├── tests/NekoPcbEmulator.ProtocolTests/ net10.0 — regressão dos dois protocolos
-└── docs/                       protocolos e notas de versão
+│   ├── Forms/                  launcher, board window, card, command dialog
+│   ├── Interaction/            command catalog for each peripheral
+│   └── Rendering/              board rendering
+├── src/NekoPcbEmulator.TestClient/      net10.0 — reference client
+├── tests/NekoPcbEmulator.ProtocolTests/ net10.0 — regression tests for both protocols
+└── docs/                       protocols and release notes
 ```
 
-O núcleo não conhece a UI. O estado do dispositivo é mutado pelas threads de socket sob lock e
-lido pela thread de UI via snapshot; a janela consulta um `StateVersion` e só repinta quando
-algo mudou de fato ou há um LED em contagem, então placa parada custa zero.
+The core has no knowledge of the UI. Device state is mutated by socket threads under a lock and
+read by the UI thread through snapshots; the window checks a `StateVersion` and repaints only when
+something has actually changed or an LED timer is counting down, so an idle board costs nothing.
 
 ---
 
-## Por que WinForms e não raylib
+## Why WinForms instead of raylib
 
-raylib é **single-window por processo** — não tem API de multi-window. Pra ter um launcher mais
-N janelas de placa seria preciso um processo por janela mais IPC, o que é bastante complexidade
-por nenhum ganho aqui.
+raylib is **single-window per process** — it has no multi-window API. A launcher plus
+N board windows would require one process per window plus IPC, which adds considerable complexity
+for no benefit here.
 
-O único ponto que parecia pesado, o painel de 360x120 (43.200 pixels), na prática não é: o
-framebuffer sai do dispositivo já em BGRA premultiplicado, o que é bit a bit o que um bitmap
-GDI+ `Format32bppPArgb` guarda. A atualização vira um memcpy por linha e o desenho vira um
-único `DrawImage` com nearest-neighbor. Custo em microssegundos.
+The only part that seemed expensive, the 360x120 panel (43,200 pixels), is not expensive in practice: the
+framebuffer comes from the device already in premultiplied BGRA, which is bit-for-bit what a GDI+
+`Format32bppPArgb` bitmap stores. Updating becomes one memcpy per row, and drawing becomes a
+single `DrawImage` with nearest-neighbor sampling. The cost is in microseconds.
 
-O resto do desenho é ainda mais barato porque a arte estática da placa (fibra de vidro, cobre,
-encapsulamentos, silkscreen) é renderizada **uma vez** num layer cacheado — só LEDs, LCD e
-painel são redesenhados por frame.
+The rest of the drawing is even cheaper because the static board artwork (fiberglass, copper,
+component packages, silkscreen) is rendered **once** into a cached layer — only LEDs, the LCD, and
+the panel are redrawn each frame.
 
-Alternativas consideradas, caso a necessidade mude:
+Alternatives considered, should requirements change:
 
-| Opção | Multi-window | Observação |
+| Option | Multi-window | Notes |
 |-------|--------------|------------|
-| **WinForms + GDI+** | nativo | escolhido; suficiente com folga aqui |
-| Silk.NET / OpenTK | sim (GLFW) | GPU de verdade; só compensa com milhares de sprites animados |
-| Avalonia | sim | cross-platform, render via Skia; se um dia precisar rodar fora do Windows |
-| WPF | sim | retained mode atrapalha mais do que ajuda pra desenho imediato |
-| raylib | **não** | o bloqueador |
+| **WinForms + GDI+** | native | chosen; more than sufficient here |
+| Silk.NET / OpenTK | yes (GLFW) | real GPU rendering; only worthwhile with thousands of animated sprites |
+| Avalonia | yes | cross-platform, rendering via Skia; if running outside Windows ever becomes necessary |
+| WPF | yes | retained mode gets in the way more than it helps for immediate drawing |
+| raylib | **no** | the blocker |
 
-Todo desenho acontece num espaço de design fixo, escalado e centralizado na janela, então
-resize e DPI funcionam sem nenhuma matemática espalhada pelo layout.
+All drawing takes place in a fixed design space, scaled and centered in the window, so
+resizing and DPI work without calculations scattered throughout the layout.
