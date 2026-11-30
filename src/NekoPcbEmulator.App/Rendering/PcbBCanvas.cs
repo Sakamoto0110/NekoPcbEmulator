@@ -17,13 +17,13 @@ namespace NekoPcbEmulator.App.Rendering;
 /// </summary>
 public sealed class PcbBCanvas : PcbCanvas
 {
-    private static readonly RectangleF Board = new(40, 30, 800, 240);
+    private static readonly RectangleF Board = new(40, 30, 800, 270);
     private static readonly RectangleF StatusPlate = new(108, 106, 656, 28);
-    private static readonly RectangleF Mcu = new(110, 128, 116, 116);
-    private static readonly RectangleF OutHeader = new(600, 238, 160, 32);
+    private static readonly RectangleF Mcu = new(110, 158, 116, 116);
+    private static readonly RectangleF OutHeader = new(600, 268, 160, 32);
 
     private const float GridOriginX = 160f;
-    private const float GridOriginY = 430f;
+    private const float GridOriginY = 460f;
     private const float ColumnPitch = 140f;
     private const float RowPitch = 100f;
     private const float ModuleSize = 56f;
@@ -31,7 +31,7 @@ public sealed class PcbBCanvas : PcbCanvas
     // Sized so the carrier PCB stays visible as a border around the LED package.
     private const float LedRadius = 15f;
 
-    private static readonly PointF BundlePoint = new(720, 372);
+    private static readonly PointF BundlePoint = new(720, 402);
 
     /// <summary>Standard ribbon colours, so the six conductors read as a real cable.</summary>
     private static readonly Color[] WireColors =
@@ -74,7 +74,7 @@ public sealed class PcbBCanvas : PcbCanvas
         ];
     }
 
-    public override SizeF DesignSize => new(880, 946);
+    public override SizeF DesignSize => new(880, 976);
 
     public override IReadOnlyList<Hotspot> Hotspots => _hotspots;
 
@@ -130,16 +130,16 @@ public sealed class PcbBCanvas : PcbCanvas
         BoardPainter.RouteBus(g, new PointF(rail.Left, rail.Top), new PointF(rail.Left, rail.Bottom), 2, 6, false, heavy: true);
 
         // Controller out to the matrix header: six conductors, one per pin.
-        BoardPainter.RouteBus(g, new PointF(Mcu.Right, 186), new PointF(OutHeader.Left + 14, OutHeader.Top - 6), 6, 9);
+        BoardPainter.RouteBus(g, new PointF(Mcu.Right, Mcu.Top + Mcu.Height / 2), new PointF(OutHeader.Left + 14, OutHeader.Top - 6), 6, 9);
 
         // Decoupling back to the rail.
-        BoardPainter.RouteBus(g, new PointF(Mcu.Left, 150), new PointF(rail.Left, 96), 3, 8, horizontalFirst: false);
+        BoardPainter.RouteBus(g, new PointF(Mcu.Left, Mcu.Top + 22), new PointF(rail.Left, 96), 3, 8, horizontalFirst: false);
 
         foreach (var via in new[]
                  {
                      new PointF(OutHeader.Left + 14, OutHeader.Top - 6),
                      new PointF(rail.Left, 96),
-                     new PointF(rail.Right, 200),
+                     new PointF(rail.Right, 230),
                  })
             BoardPainter.DrawVia(g, via);
     }
