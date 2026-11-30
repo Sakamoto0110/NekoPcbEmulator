@@ -26,22 +26,35 @@ internal sealed class LcdScreenRenderer : IDisposable
 
     private const int CellWidth = (DotsX + 1) * DotPitch;   // one dot of gutter between cells
     private const int CellHeight = (DotsY + 1) * DotPitch;
-    private const int GlassWidth = LcdPanel.Columns * CellWidth;
-    private const int GlassHeight = LcdPanel.Rows * CellHeight;
 
     // The glyph mask is rasterised at exactly one pixel per dot, so no downsampling is needed
     // and strokes land on dot boundaries the way a real character generator ROM would place them.
     private const int MaskCellWidth = DotsX + 1;
     private const int MaskCellHeight = DotsY + 1;
-    private const int MaskWidth = LcdPanel.Columns * MaskCellWidth;
-    private const int MaskHeight = LcdPanel.Rows * MaskCellHeight;
 
     private const char KeySeparator = '\n';
 
     private static readonly Font GlyphFont = new("Consolas", 10f, FontStyle.Regular, GraphicsUnit.Pixel);
 
+    private readonly int _columns;
+    private readonly int _rows;
+
     private Bitmap? _cache;
     private string _key = "uninitialised";
+
+    public LcdScreenRenderer(int columns, int rows)
+    {
+        _columns = columns;
+        _rows = rows;
+    }
+
+    private int GlassWidth => _columns * CellWidth;
+
+    private int GlassHeight => _rows * CellHeight;
+
+    private int MaskWidth => _columns * MaskCellWidth;
+
+    private int MaskHeight => _rows * MaskCellHeight;
 
     public void Draw(Graphics g, RectangleF glass, string[] lines)
     {
@@ -72,11 +85,11 @@ internal sealed class LcdScreenRenderer : IDisposable
         using (var backlight = new LinearGradientBrush(bounds, PcbPalette.LcdGlass, PcbPalette.LcdGlassEdge, 70f))
             g.FillRectangle(backlight, bounds);
 
-        int dotsWide = LcdPanel.Columns * DotsX;
+        int dotsWide = _columns * DotsX;
 
-        for (int row = 0; row < LcdPanel.Rows; row++)
+        for (int row = 0; row < _rows; row++)
         {
-            for (int column = 0; column < LcdPanel.Columns; column++)
+            for (int column = 0; column < _columns; column++)
             {
                 for (int dy = 0; dy < DotsY; dy++)
                 {
@@ -116,10 +129,10 @@ internal sealed class LcdScreenRenderer : IDisposable
     }
 
     /// <summary>Draws the text into a one-pixel-per-dot mask and reads back a coverage byte per dot.</summary>
-    private static byte[] RasterizeGlyphs(string[] lines)
+    private byte[] RasterizeGlyphs(string[] lines)
     {
-        int dotsWide = LcdPanel.Columns * DotsX;
-        int dotsHigh = LcdPanel.Rows * DotsY;
+        int dotsWide = _columns * DotsX;
+        int dotsHigh = _rows * DotsY;
         var coverage = new byte[dotsWide * dotsHigh];
 
         using var mask = new Bitmap(MaskWidth, MaskHeight, PixelFormat.Format32bppArgb);
@@ -135,10 +148,10 @@ internal sealed class LcdScreenRenderer : IDisposable
                 FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
             };
 
-            for (int row = 0; row < Math.Min(lines.Length, LcdPanel.Rows); row++)
+            for (int row = 0; row < Math.Min(lines.Length, _rows); row++)
             {
                 string line = lines[row] ?? "";
-                for (int column = 0; column < Math.Min(line.Length, LcdPanel.Columns); column++)
+                for (int column = 0; column < Math.Min(line.Length, _columns); column++)
                 {
                     char c = line[column];
                     if (char.IsWhiteSpace(c) || c == '\0') continue;
@@ -159,12 +172,12 @@ internal sealed class LcdScreenRenderer : IDisposable
             unsafe
             {
                 byte* scan = (byte*)data.Scan0;
-                for (int row = 0; row < LcdPanel.Rows; row++)
+                for (int row = 0; row < _rows; row++)
                 {
                     for (int dy = 0; dy < DotsY; dy++)
                     {
                         byte* source = scan + (long)(row * MaskCellHeight + dy) * data.Stride;
-                        for (int column = 0; column < LcdPanel.Columns; column++)
+                        for (int column = 0; column < _columns; column++)
                         {
                             for (int dx = 0; dx < DotsX; dx++)
                             {

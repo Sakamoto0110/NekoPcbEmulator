@@ -37,8 +37,13 @@ public static class PcbACommands
         return $"LIGHT[{index}] {Hex(v[0])} {state}{duration};";
     }
 
-    /// <summary>Commands for the character LCD.</summary>
-    public static IReadOnlyList<CommandSpec> Lcd() =>
+    /// <summary>
+    /// Commands for the character LCD. The memory slot commands are only offered where the
+    /// board has slots; on the simplified build they would be accepted and do nothing.
+    /// </summary>
+    public static IReadOnlyList<CommandSpec> Lcd(bool includeSlots) => includeSlots ? [.. Display(), .. Slots()] : Display();
+
+    private static IReadOnlyList<CommandSpec> Display() =>
     [
         new CommandSpec(
             "LCD TEXT — stage inline text",
@@ -60,7 +65,10 @@ public static class PcbACommands
             [],
             _ => Wire.GetBytes("LCD CLR;"),
             _ => "LCD CLR;"),
+    ];
 
+    private static IReadOnlyList<CommandSpec> Slots() =>
+    [
         new CommandSpec(
             "LCD SAVE — write a memory slot",
             "LCD SAVE<index, text>;",

@@ -1,8 +1,8 @@
 namespace NekoPcbEmulator.Core.Devices.PcbA;
 
 /// <summary>
-/// A character LCD in the shape of a classic 2004 module: 20 columns by 4 rows, plus five
-/// memory slots the host can stage text into.
+/// A character LCD with a configurable grid (20x4 like a classic 2004 module in the full board,
+/// 27x8 in the simplified one), plus five memory slots the host can stage text into.
 ///
 /// Three buffers are involved, matching the command set:
 /// <list type="bullet">
@@ -15,13 +15,21 @@ namespace NekoPcbEmulator.Core.Devices.PcbA;
 /// </summary>
 public sealed class LcdPanel
 {
-    public const int Columns = 20;
-    public const int Rows = 4;
+    /// <summary>Slot indices the protocol accepts, in either mode.</summary>
     public const int SlotCount = 5;
 
     private readonly string[] _slots = new string[SlotCount];
 
-    public LcdPanel() => Clear();
+    public LcdPanel(int columns, int rows)
+    {
+        Columns = columns;
+        Rows = rows;
+        Clear();
+    }
+
+    public int Columns { get; }
+
+    public int Rows { get; }
 
     public string Loaded { get; private set; } = "";
 

@@ -31,7 +31,7 @@ public sealed class MainForm : Form
     {
         _startup = startup ?? StartupOptions.Parse([]);
 
-        _hostA = new PcbHost(new PcbADevice(_log), _startup.PortA, pipeName: "pcb-a")
+        _hostA = new PcbHost(new PcbADevice(_log, _startup.SimplifiedA), _startup.PortA, pipeName: "pcb-a")
         {
             Kind = _startup.Kind,
             ComPort = _startup.ComPortA,
@@ -43,7 +43,10 @@ public sealed class MainForm : Form
         };
 
         string[] boardPorts = [_startup.ComPortA, _startup.ComPortB];
-        _cardA = new PcbCard(_hostA, "4x4 RGBA indicators with auto-off · character LCD 20x4 with 5 slots\n360x120 RGBA pixel panel (POINT / LINE / RECT)", boardPorts);
+        _cardA = new PcbCard(_hostA, "4x4 RGBA indicators with auto-off · character LCD 20x4 with 5 slots\n360x120 RGBA pixel panel (POINT / LINE / RECT)", boardPorts)
+        {
+            SimplifiedSummary = "4x4 RGBA indicators with auto-off · character LCD 27x8\nno memory slots or pixel panel: their commands are no-ops",
+        };
         _cardB = new PcbCard(_hostB, "5x5 addressable matrix over a ribbon bus\nper-LED colour and on-time, CRC16 framing", boardPorts);
 
         Text = "NekoPcbEmulator";
@@ -243,24 +246,26 @@ public sealed class MainForm : Form
 
     private PcbWindow CreateWindow(PcbHost host)
     {
-        PcbCanvas canvas;
-        Size size;
+        var screen = Screen.FromControl(this).WorkingArea;
 
-        if (host.Device is PcbADevice)
+        // The client area takes the canvas's exact aspect, so the board opens with no
+        // letterbox bars. The scales keep each board at roughly its established size.
+        PcbCanvas canvas = host.Device switch
         {
-            canvas = new PcbACanvas(host);
-            size = new Size(1098, 797);
-        }
-        else
+            PcbADevice { Simplified: true } => new PcbASimplifiedCanvas(host),
+            PcbADevice => new PcbACanvas(host),
+            _ => new PcbBCanvas(host),
+        };
+        float scale = canvas switch
         {
-            canvas = new PcbBCanvas(host);
-            size = new Size(712, 766);
-        }
+            PcbASimplifiedCanvas => 0.9f,
+            PcbACanvas => 0.885f,
+            _ => 0.81f,
+        };
 
-        var window = new PcbWindow(host, canvas, size);
+        var window = new PcbWindow(host, canvas, canvas.FittedClientSize(scale, screen));
 
         // Cascade to the right of the launcher so nothing lands on top of it.
-        var screen = Screen.FromControl(this).WorkingArea;
         int x = Math.Min(Right + 16 + _windows.Count * 32, screen.Right - window.Width - 16);
         int y = Math.Min(Top + _windows.Count * 32, screen.Bottom - window.Height - 16);
         window.Location = new Point(Math.Max(screen.Left, x), Math.Max(screen.Top, y));

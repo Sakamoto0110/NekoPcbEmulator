@@ -49,6 +49,27 @@ public abstract class PcbCanvas : Control
 
     public abstract SizeF DesignSize { get; }
 
+    /// <summary>
+    /// The part of design space the view frames and letterboxes. Defaults to the whole design;
+    /// a board can crop it down to itself so the window shows no backdrop around the PCB.
+    /// </summary>
+    public virtual RectangleF DesignBounds => new(PointF.Empty, DesignSize);
+
+    /// <summary>
+    /// A window client size with exactly the aspect of <see cref="DesignBounds"/>, so the board
+    /// opens with no letterbox bars: <paramref name="preferredScale"/> design pixels per screen
+    /// pixel, shrunk if needed to fit within 90% of <paramref name="workArea"/>.
+    /// </summary>
+    public Size FittedClientSize(float preferredScale, Rectangle workArea)
+    {
+        var bounds = DesignBounds;
+        float scale = Math.Min(preferredScale, Math.Min(
+            workArea.Width * 0.9f / bounds.Width,
+            workArea.Height * 0.9f / bounds.Height));
+
+        return new Size((int)Math.Round(bounds.Width * scale), (int)Math.Round(bounds.Height * scale));
+    }
+
     /// <summary>Regions that accept commands. Evaluated on every mouse move, so keep it cheap.</summary>
     public abstract IReadOnlyList<Hotspot> Hotspots { get; }
 
@@ -213,11 +234,20 @@ public abstract class PcbCanvas : Control
 
     // ---------------------------------------------------------------- coordinates
 
-    private float DesignScale => Math.Min(Width / DesignSize.Width, Height / DesignSize.Height);
+    private float DesignScale => Math.Min(Width / DesignBounds.Width, Height / DesignBounds.Height);
 
-    private PointF DesignOrigin => new(
-        (Width - DesignSize.Width * DesignScale) / 2f,
-        (Height - DesignSize.Height * DesignScale) / 2f);
+    /// <summary>Where design point (0, 0) lands in the control, with the bounds centred.</summary>
+    private PointF DesignOrigin
+    {
+        get
+        {
+            var bounds = DesignBounds;
+            float scale = DesignScale;
+            return new PointF(
+                (Width - bounds.Width * scale) / 2f - bounds.X * scale,
+                (Height - bounds.Height * scale) / 2f - bounds.Y * scale);
+        }
+    }
 
     protected PointF ToDesign(Point client)
     {

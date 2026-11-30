@@ -15,7 +15,8 @@ control app, or a script. The included `TestClient` is simply a reference for co
 
 - **PCB-A** — raw ASCII protocol. 16 RGBA LEDs in a 4x4 grid, with optional auto-off,
   a 20x4 character LCD with 5 memory slots, and a 360x120 RGBA LED panel supporting
-  POINT / LINE / RECT.
+  POINT / LINE / RECT. A **simplified mode** keeps the LEDs and a larger 27x8 LCD only; the
+  slot and panel commands are still validated and answered, as no-ops.
 - **PCB-B** — framed binary protocol. An addressable 5x5 grid at the end of a ribbon cable,
   with per-LED color and on-time.
 
@@ -102,6 +103,7 @@ dotnet run --project src/NekoPcbEmulator.App -- --power all
 | `--serial` / `--com0com` | uses serial ports for both boards; each port is validated when the board powers on |
 | `--com-a <name>` / `--com-b <name>` | emulator-side serial ports (default COM5 / COM4) |
 | `--no-main` / `--hide-launcher` | hides the launcher and keeps the boards open; only takes effect with `--power`. If a requested board fails to power on, exits with code 2; closing the last board exits the app |
+| `--simplified` | starts PCB-A in simplified mode (27x8 LCD, no memory slots, no pixel panel); same as the **Simplified mode** box on its launcher card |
 
 Inside a board window, **F5** resets that board.
 
@@ -114,7 +116,7 @@ board** / **Cancel** buttons.
 | Peripheral | Commands |
 |---|---|
 | PCB-A · each `LIGHT[i]` | `LIGHT` (color + state + optional auto-off) |
-| PCB-A · LCD | `TEXT`, `SHOW`, `CLR`, `SAVE`, `LOAD` |
+| PCB-A · LCD | `TEXT`, `SHOW`, `CLR`, `SAVE`, `LOAD` (simplified mode: `TEXT`, `SHOW`, `CLR`) |
 | PCB-A · U1 controller | `SYS PING`, `SYS ID`, `SYS STAT`, `SYS RESET` |
 | PCB-B · each grid LED | `LED_SET` (color + time), `LED_CLEAR` |
 | PCB-B · U1 controller | `SET_ALL`, `SET_MASK`, `CLEAR_ALL`, `PING`, `GET_STATE`, `GET_INFO` |
@@ -142,6 +144,9 @@ dotnet run --project src/NekoPcbEmulator.TestClient -- b           # binary prom
 dotnet run --project src/NekoPcbEmulator.TestClient -- a --pipe    # via named pipe
 ```
 
+The PCB-A demo asks `SYS ID` first and adapts to the board's mode: a pixel panel animation on the
+full board, an LCD marquee in simplified mode.
+
 Together, the two demos deliberately exercise error paths (out-of-range index, unknown
 command, incorrect length, corrupted CRC) — these are the cases you want to see your framework's RX
 handling.
@@ -168,7 +173,8 @@ dotnet run --project tests/NekoPcbEmulator.ProtocolTests -c Release -- --externa
 Serial endpoints can be overridden with `--com-a`, `--com-b`, `--client-a`, and `--client-b`.
 Results are saved under `artifacts/protocol-tests/`, or to a custom `--report <path>`.
 External mode checks wire-visible behavior; LED, LCD, and framebuffer snapshot checks run only
-against isolated hosts. Test runs reset both boards and exercise deliberate protocol errors.
+against isolated hosts, and so do the PCB-A simplified-mode cases, on a second in-process board.
+Test runs reset both boards and exercise deliberate protocol errors.
 
 For a running emulator using TCP, pass `--external-tcp` with optional `--port-a` and `--port-b`.
 
@@ -306,7 +312,7 @@ ports do not inherently require these com0com-specific security changes.
 ## Protocols
 
 - [`docs/protocol-a.md`](docs/protocol-a.md) — raw ASCII, statements terminated by `;`
-  (`ASCII/1.1`: 16 LEDs and optional time in `LIGHT`; version history in the document)
+  (`ASCII/1.1`: 16 LEDs and optional time in `LIGHT`; simplified mode and version history in the document)
 - [`docs/protocol-b.md`](docs/protocol-b.md) — binary frames with CRC-16/CCITT-FALSE (version 1)
 
 Summary of what you can assume for both:

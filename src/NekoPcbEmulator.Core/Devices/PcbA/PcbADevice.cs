@@ -14,35 +14,84 @@ public sealed record PcbASnapshot(
     long Errors);
 
 /// <summary>
-/// PCB-A: a 4x4 grid of RGBA indicator LEDs, a 20x4 character LCD with five memory slots, and a
-/// 360x120 RGBA pixel panel. Speaks the raw ASCII protocol documented in
-/// <c>docs/protocol-a.md</c>: <c>;</c>-terminated statements in, <c>OK</c>/<c>ERR</c> out.
+/// PCB-A: a 4x4 grid of RGBA indicator LEDs and a character LCD, in one of two builds. Speaks
+/// the raw ASCII protocol documented in <c>docs/protocol-a.md</c>: <c>;</c>-terminated
+/// statements in, <c>OK</c>/<c>ERR</c> out.
+///
+/// <list type="bullet">
+///   <item><b>Full</b> (default): a 20x4 LCD with five memory slots and a 360x120 RGBA pixel
+///   panel.</item>
+///   <item><b>Simplified</b>: a 27x8 LCD with no memory slots and no pixel panel. The commands
+///   for the missing hardware (<c>PANEL ...</c>, <c>LCD SAVE</c>, <c>LCD LOAD</c>) stay on the
+///   wire: they are parsed and validated exactly as in the full build, so a client gets the
+///   same <c>OK</c>/<c>ERR</c>, and a valid one is simply a no-op.</item>
+/// </list>
 /// </summary>
 public sealed class PcbADevice : PcbDevice
 {
     public const string ProtocolVersion = "1.1";
 
+    public const int FullLcdColumns = 20;
+    public const int FullLcdRows = 4;
+    public const int SimplifiedLcdColumns = 27;
+    public const int SimplifiedLcdRows = 8;
+
     private static readonly Encoding Wire = Encoding.Latin1;
 
     private readonly IndicatorPanel _lights = new();
-    private readonly LcdPanel _lcd = new();
-    private readonly PixelPanel _panel = new();
     private readonly ConcurrentDictionary<string, AsciiStatementReader> _readers = new();
+
+    private LcdPanel _lcd = null!;
+    private PixelPanel? _panel;
 
     private long _commands;
     private long _errors;
 
-    public PcbADevice(LogSink log) : base(log) { }
+    public PcbADevice(LogSink log, bool simplified = false) : base(log) => Build(simplified);
 
     public override string Id => "PCB-A";
 
-    public override string DisplayName => "PCB-A · ASCII";
+    public override string DisplayName => Simplified ? "PCB-A · ASCII · simplified" : "PCB-A · ASCII";
 
     public override string ProtocolName => "raw ASCII";
+
+    /// <summary>True for the simplified build: bigger LCD, no memory slots, no pixel panel.</summary>
+    public bool Simplified { get; private set; }
+
+    public int LcdColumns => _lcd.Columns;
+
+    public int LcdRows => _lcd.Rows;
 
     public override bool IsAnimating
     {
         get { lock (Gate) return _lights.HasPendingTimeouts(); }
+    }
+
+    /// <summary>
+    /// Swaps the board for the other build. The hardware differs, so this is a full reset:
+    /// LEDs, LCD, panel and counters all start clean. Meant to be called while powered off.
+    /// </summary>
+    public void SetSimplified(bool simplified)
+    {
+        lock (Gate)
+        {
+            if (simplified == Simplified) return;
+            Build(simplified);
+            _lights.Clear();
+            _commands = 0;
+            _errors = 0;
+        }
+        Log.Write(Id, LogLevel.Info, simplified ? "switched to the simplified build" : "switched to the full build");
+        Touch();
+    }
+
+    private void Build(bool simplified)
+    {
+        Simplified = simplified;
+        _lcd = simplified
+            ? new LcdPanel(SimplifiedLcdColumns, SimplifiedLcdRows)
+            : new LcdPanel(FullLcdColumns, FullLcdRows);
+        _panel = simplified ? null : new PixelPanel();
     }
 
     public override void Reset()
@@ -51,7 +100,7 @@ public sealed class PcbADevice : PcbDevice
         {
             _lights.Clear();
             _lcd.Clear();
-            _panel.Clear(Rgba.Off);
+            _panel?.Clear(Rgba.Off);
             _commands = 0;
             _errors = 0;
         }
@@ -70,7 +119,7 @@ public sealed class PcbADevice : PcbDevice
                 lcd.Lines,
                 lcd.Loaded,
                 lcd.Slots,
-                _panel.LitPixelCount(),
+                _panel?.LitPixelCount() ?? 0,
                 _commands,
                 _errors);
         }
@@ -79,10 +128,15 @@ public sealed class PcbADevice : PcbDevice
     /// <summary>
     /// Copies the panel framebuffer as premultiplied BGRA. Kept out of the snapshot so the
     /// renderer can blit straight into a locked bitmap without a 170 KB allocation per frame.
+    /// The simplified build has no panel and yields all zeros.
     /// </summary>
     public void CopyPanelTo(Span<uint> destination)
     {
-        lock (Gate) _panel.CopyToBgra(destination);
+        lock (Gate)
+        {
+            if (_panel is null) destination.Clear();
+            else _panel.CopyToBgra(destination);
+        }
     }
 
     public override void OnConnected(IPortConnection connection) =>
@@ -205,6 +259,8 @@ public sealed class PcbADevice : PcbDevice
 
         switch (sub)
         {
+            // The simplified build has no memory slots: SAVE and LOAD are still validated in
+            // full, slot range included, and a valid one changes nothing.
             case "SAVE":
             {
                 if (!AsciiSyntax.TryExtractBlock(statement, index, '<', '>', out string inner, out int after))
@@ -218,9 +274,7 @@ public sealed class PcbADevice : PcbDevice
                     return Error("RANGE", $"slot {slot} outside 0..{LcdPanel.SlotCount - 1}");
 
                 string text = args.Count > 1 ? AsciiSyntax.Unescape(args[1]) : "";
-                lock (Gate) _lcd.Save(slot, text);
-                Touch();
-                return Ok();
+                return Update(() => _lcd.Save(slot, text), when: !Simplified);
             }
 
             case "LOAD":
@@ -234,9 +288,7 @@ public sealed class PcbADevice : PcbDevice
                 if (!LcdPanel.IsValidSlot(slot))
                     return Error("RANGE", $"slot {slot} outside 0..{LcdPanel.SlotCount - 1}");
 
-                lock (Gate) _lcd.Load(slot);
-                Touch();
-                return Ok();
+                return Update(() => _lcd.Load(slot), when: !Simplified);
             }
 
             case "TEXT":
@@ -285,9 +337,7 @@ public sealed class PcbADevice : PcbDevice
                 if (!TryInts(tokens, 2, out int[] v, out failure)) return failure;
                 if (!AsciiSyntax.TryParseRgba(tokens[2], out var color)) return BadRgba(tokens[2]);
 
-                lock (Gate) _panel.Point(v[0], v[1], color);
-                Touch();
-                return Ok();
+                return Draw(panel => panel.Point(v[0], v[1], color));
             }
 
             case "LINE":
@@ -297,9 +347,7 @@ public sealed class PcbADevice : PcbDevice
                 if (!TryInts(tokens, 4, out int[] v, out failure)) return failure;
                 if (!AsciiSyntax.TryParseRgba(tokens[4], out var color)) return BadRgba(tokens[4]);
 
-                lock (Gate) _panel.Line(v[0], v[1], v[2], v[3], color);
-                Touch();
-                return Ok();
+                return Draw(panel => panel.Line(v[0], v[1], v[2], v[3], color));
             }
 
             case "RECT":
@@ -313,9 +361,7 @@ public sealed class PcbADevice : PcbDevice
                 if (tokens.Count == 6 && !AsciiSyntax.TryParseBool(tokens[5], out filled))
                     return Error("BAD_ARGS", $"bad fill flag '{tokens[5]}'");
 
-                lock (Gate) _panel.Rect(v[0], v[1], v[2], v[3], color, filled);
-                Touch();
-                return Ok();
+                return Draw(panel => panel.Rect(v[0], v[1], v[2], v[3], color, filled));
             }
 
             case "CLR":
@@ -325,14 +371,37 @@ public sealed class PcbADevice : PcbDevice
                     return Error("BAD_ARGS", $"bad rgba '{inner.Trim()}'");
                 if (!hasBlock && RequireEnd(statement, index) is { } clrTrailing) return clrTrailing;
 
-                lock (Gate) _panel.Clear(color);
-                Touch();
-                return Ok();
+                return Draw(panel => panel.Clear(color));
             }
 
             default:
                 return Error("UNKNOWN_CMD", $"PANEL {sub}");
         }
+    }
+
+    /// <summary>
+    /// Applies a validated state change and acknowledges it. With <paramref name="when"/> false
+    /// the statement was valid but addresses hardware this build lacks, so it is a no-op.
+    /// </summary>
+    private string Update(Action change, bool when = true)
+    {
+        if (!when) return Ok();
+
+        lock (Gate) change();
+        Touch();
+        return Ok();
+    }
+
+    /// <summary>Draws on the pixel panel; a no-op on the simplified build, which has none.</summary>
+    private string Draw(Action<PixelPanel> draw)
+    {
+        lock (Gate)
+        {
+            if (_panel is null) return Ok();
+            draw(_panel);
+        }
+        Touch();
+        return Ok();
     }
 
     private string ExecuteSys(string statement, int index)
@@ -345,10 +414,15 @@ public sealed class PcbADevice : PcbDevice
             case "PING":
                 return Ok("PONG");
 
+            // Same fields in both builds. A zero is how a client learns a peripheral is absent:
+            // the simplified build reports no LCD memory slots (x0) and no pixel panel (0x0).
             case "ID":
+            {
+                int slots = Simplified ? 0 : LcdPanel.SlotCount;
+                string panel = _panel is null ? "0x0" : $"{PixelPanel.Width}x{PixelPanel.Height}";
                 return Ok($"{Id} ASCII/{ProtocolVersion} LIGHTS={IndicatorPanel.Count} " +
-                          $"LCD={LcdPanel.Columns}x{LcdPanel.Rows}x{LcdPanel.SlotCount} " +
-                          $"PANEL={PixelPanel.Width}x{PixelPanel.Height}");
+                          $"LCD={_lcd.Columns}x{_lcd.Rows}x{slots} PANEL={panel}");
+            }
 
             case "STAT":
             {
