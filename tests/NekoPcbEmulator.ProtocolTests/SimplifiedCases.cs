@@ -42,6 +42,26 @@ internal sealed class SimplifiedCases(WireClient a, PcbADevice device) : CaseRun
             A("LCD SHOW;");
             Equal(device.Snapshot().LcdLines[0], "BOOT OK");
         });
+        Case(Group, "LCD SHOW<text> puts text on the glass in one step and stages it", () =>
+        {
+            A("LCD CLR;");
+            A(@"LCD SHOW<  direct\nsecond line\; ok>;");
+            var shown = device.Snapshot();
+            Require(shown.LcdLines.Take(2).SequenceEqual(new[] { "  direct", "second line; ok" }), "LCD SHOW<text> did not reach the glass");
+            Equal(shown.LcdLoaded, "  direct\nsecond line; ok");
+            A("LCD CLR;");
+            A("LCD SHOW;");
+            Equal(device.Snapshot().LcdLines[0], "  direct");
+            A("LCD SHOW <spaced>;");
+            Equal(device.Snapshot().LcdLines[0], "spaced");
+        });
+        Case(Group, "LCD SHOW<text> rejects an unclosed block and trailing input", () =>
+        {
+            ErrorA("LCD SHOW<unclosed;", "SYNTAX");
+            ErrorA("LCD SHOW<text> extra;", "SYNTAX");
+            ErrorA("LCD SHOW extra;", "SYNTAX");
+            Equal(device.Snapshot().LcdLines[0], "spaced");
+        });
         Case(Group, "LCD wraps at 27 columns and clips after eight rows", () =>
         {
             A(@"LCD TEXT<123456789012345678901234567X\nrow3\nrow4\nrow5\nrow6\nrow7\nrow8\nclipped>;");
@@ -117,11 +137,12 @@ internal sealed class SimplifiedCases(WireClient a, PcbADevice device) : CaseRun
                 && snapshot.LcdLoaded.Length == 0, "Reset left peripheral state behind");
             Equal(Stats()["CMD"], 1L);
         });
-        Case(Group, "Switching builds resets the board and changes the reported geometry", () =>
+        Case(Group, "Switching builds resets the board, changes the geometry, and gates LCD SHOW<text>", () =>
         {
             A("LIGHT[0] #FF0000FF true;");
             device.SetSimplified(false);
             A("SYS ID;", "OK PCB-A ASCII/1.1 LIGHTS=16 LCD=20x4x5 PANEL=360x120");
+            ErrorA("LCD SHOW<text>;", "SYNTAX");
             Require(!device.Snapshot().Lights[0].On, "Switching builds kept LED state");
             A("PANEL POINT<0, 0, 0xFFFFFFFF>;");
             Equal(Stats()["LIT"], 1L);

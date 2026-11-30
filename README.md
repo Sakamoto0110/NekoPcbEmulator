@@ -15,8 +15,8 @@ control app, or a script. The included `TestClient` is simply a reference for co
 
 - **PCB-A** — raw ASCII protocol. 16 RGBA LEDs in a 4x4 grid, with optional auto-off,
   a 20x4 character LCD with 5 memory slots, and a 360x120 RGBA LED panel supporting
-  POINT / LINE / RECT. A **simplified mode** keeps the LEDs and a larger 27x8 LCD only; the
-  slot and panel commands are still validated and answered, as no-ops.
+  POINT / LINE / RECT. A **simplified mode** keeps the LEDs and a larger 27x8 LCD only, where
+  `LCD SHOW<text>` shows text directly; the slot and panel commands become NO-OPs.
 - **PCB-B** — framed binary protocol. An addressable 5x5 grid at the end of a ribbon cable,
   with per-LED color and on-time.
 
@@ -116,7 +116,7 @@ board** / **Cancel** buttons.
 | Peripheral | Commands |
 |---|---|
 | PCB-A · each `LIGHT[i]` | `LIGHT` (color + state + optional auto-off) |
-| PCB-A · LCD | `TEXT`, `SHOW`, `CLR`, `SAVE`, `LOAD` (simplified mode: `TEXT`, `SHOW`, `CLR`) |
+| PCB-A · LCD | `TEXT`, `SHOW`, `CLR`, `SAVE`, `LOAD` (simplified mode: `SHOW<text>`, `CLR`) |
 | PCB-A · U1 controller | `SYS PING`, `SYS ID`, `SYS STAT`, `SYS RESET` |
 | PCB-B · each grid LED | `LED_SET` (color + time), `LED_CLEAR` |
 | PCB-B · U1 controller | `SET_ALL`, `SET_MASK`, `CLEAR_ALL`, `PING`, `GET_STATE`, `GET_INFO` |
