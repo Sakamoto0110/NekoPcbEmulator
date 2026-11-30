@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using NekoPcbEmulator.App.Rendering;
 using NekoPcbEmulator.Core;
+using NekoPcbEmulator.Core.Devices.PcbA;
 
 namespace NekoPcbEmulator.App.Forms;
 
@@ -22,6 +24,10 @@ internal sealed class PcbCard : Panel
     private readonly Label _serialHint = new();
     private readonly Button _power = new();
     private readonly Label _status = new();
+    private readonly CheckBox _simplified = new();
+
+    private readonly string _summaryText;
+    private readonly string? _simplifiedSummary;
 
     /// <summary>Null until the first refresh, so the initial styling is always applied.</summary>
     private bool? _lastPowered;
@@ -43,6 +49,7 @@ internal sealed class PcbCard : Panel
         _title.AutoSize = true;
         _title.Location = new Point(18, 14);
 
+        _summaryText = summary;
         _summary.Text = summary;
         _summary.Font = new Font("Segoe UI", 8.5f);
         _summary.ForeColor = PcbPalette.TextDim;
@@ -124,7 +131,20 @@ internal sealed class PcbCard : Panel
         _status.Size = new Size(300, 36);
         _status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-        Controls.AddRange([_title, _summary, transportLabel, _transport, _endpointLabel, _port, _pipe, _serialPort, _serialHint, _power, _status]);
+        // Only PCB-A comes in two builds; the box is shown once a simplified summary is given.
+        _simplified.Text = "Simplified mode";
+        _simplified.Font = new Font("Segoe UI", 9f);
+        _simplified.ForeColor = PcbPalette.Text;
+        _simplified.FlatStyle = FlatStyle.Flat;
+        _simplified.AutoSize = true;
+        _simplified.Cursor = Cursors.Hand;
+        _simplified.Visible = false;
+        _simplified.Checked = host.Device is PcbADevice { Simplified: true };
+        _simplified.Location = new Point(Width - 170, 16);
+        _simplified.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _simplified.CheckedChanged += (_, _) => ApplyMode();
+
+        Controls.AddRange([_title, _summary, _simplified, transportLabel, _transport, _endpointLabel, _port, _pipe, _serialPort, _serialHint, _power, _status]);
         RefreshSerialPorts();
         _serialPort.SelectedIndex = _serialPort.FindStringExact(host.ComPort);
         ApplyTransportSelection();
@@ -132,6 +152,35 @@ internal sealed class PcbCard : Panel
     }
 
     public event EventHandler? ToggleRequested;
+
+    /// <summary>
+    /// Summary for PCB-A's simplified build. Setting it shows the "Simplified mode" box, which
+    /// switches the board between its two builds while it is powered off.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? SimplifiedSummary
+    {
+        get => _simplifiedSummary;
+        init
+        {
+            _simplifiedSummary = value;
+            _simplified.Visible = value is not null && _host.Device is PcbADevice;
+            ShowMode();
+        }
+    }
+
+    private void ApplyMode()
+    {
+        if (_host.Device is PcbADevice device) device.SetSimplified(_simplified.Checked);
+        ShowMode();
+    }
+
+    private void ShowMode()
+    {
+        bool simplified = _host.Device is PcbADevice { Simplified: true };
+        _title.Text = _host.Device.DisplayName;
+        _summary.Text = simplified && _simplifiedSummary is not null ? _simplifiedSummary : _summaryText;
+    }
 
     /// <summary>Copies the editable fields into the host. Called right before powering on.</summary>
     public void ApplySettings()
@@ -168,6 +217,7 @@ internal sealed class PcbCard : Panel
             _port.Enabled = !powered;
             _pipe.Enabled = !powered;
             _serialPort.Enabled = !powered;
+            _simplified.Enabled = !powered;
             Invalidate();
         }
 

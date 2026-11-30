@@ -12,9 +12,12 @@ internal static class AsciiClient
 
     public static async Task RunAsync(Stream stream, bool demo, CancellationToken ct)
     {
+        // The demo adapts to the board's build, so ask before the reader takes over the stream.
+        bool simplified = demo && await IsSimplifiedAsync(stream, ct);
+
         var reader = Task.Run(() => ReadLoopAsync(stream, ct), CancellationToken.None);
 
-        if (demo) await RunDemoAsync(stream, ct);
+        if (demo) await RunDemoAsync(stream, simplified, ct);
         else await RunInteractiveAsync(stream, ct);
 
         await Task.WhenAny(reader, Task.Delay(200, CancellationToken.None));
@@ -73,20 +76,60 @@ internal static class AsciiClient
         }
     }
 
-    private static async Task RunDemoAsync(Stream stream, CancellationToken ct)
+    /// <summary>
+    /// Asks for <c>SYS ID</c> and reads the reply directly. The simplified build reports no
+    /// pixel panel (<c>PANEL=0x0</c>).
+    /// </summary>
+    private static async Task<bool> IsSimplifiedAsync(Stream stream, CancellationToken ct)
+    {
+        await stream.WriteAsync(Wire.GetBytes("SYS ID;"), ct);
+        await stream.FlushAsync(ct);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+
+        var reply = new StringBuilder();
+        var buffer = new byte[256];
+        while (!reply.ToString().Contains('\n'))
+        {
+            int read = await stream.ReadAsync(buffer, timeout.Token);
+            if (read <= 0) break;
+            reply.Append(Wire.GetString(buffer, 0, read));
+        }
+
+        string line = reply.ToString().Trim();
+        Write(ConsoleColor.DarkGray, "  board: " + line);
+        return line.Contains("PANEL=0x0", StringComparison.Ordinal);
+    }
+
+    private static async Task RunDemoAsync(Stream stream, bool simplified, CancellationToken ct)
     {
         await SendAsync(stream, "SYS RESET", ct);
         await SendAsync(stream, "SYS ID", ct);
 
-        // Memory slots, then the load/show path.
-        await SendAsync(stream, @"LCD SAVE<0, PCB-A READY>", ct);
-        await SendAsync(stream, @"LCD SAVE<1, SLOT ONE TEXT>", ct);
-        await SendAsync(stream, @"LCD SAVE<2, ASCII 8N1 115200>", ct);
-        await SendAsync(stream, @"LCD SAVE<3, PANEL 360x120>", ct);
-        await SendAsync(stream, @"LCD SAVE<4, TEST SUITE OK>", ct);
-        await SendAsync(stream, "LCD LOAD<0>", ct);
-        await SendAsync(stream, "LCD SHOW", ct);
-        await Task.Delay(600, ct);
+        if (simplified)
+        {
+            // Stage, then publish.
+            await SendAsync(stream, "LCD TEXT<PCB-A READY>", ct);
+            await SendAsync(stream, "LCD SHOW", ct);
+            await Task.Delay(600, ct);
+
+            // This build has no memory slots: SAVE and LOAD are answered OK and change nothing.
+            await SendAsync(stream, "LCD SAVE<0, NEVER SHOWN>", ct);
+            await SendAsync(stream, "LCD LOAD<0>", ct);
+        }
+        else
+        {
+            // Memory slots, then the load/show path.
+            await SendAsync(stream, @"LCD SAVE<0, PCB-A READY>", ct);
+            await SendAsync(stream, @"LCD SAVE<1, SLOT ONE TEXT>", ct);
+            await SendAsync(stream, @"LCD SAVE<2, ASCII 8N1 115200>", ct);
+            await SendAsync(stream, @"LCD SAVE<3, PANEL 360x120>", ct);
+            await SendAsync(stream, @"LCD SAVE<4, TEST SUITE OK>", ct);
+            await SendAsync(stream, "LCD LOAD<0>", ct);
+            await SendAsync(stream, "LCD SHOW", ct);
+            await Task.Delay(600, ct);
+        }
 
         // Inline text, including an escaped newline and an escaped semicolon.
         await SendAsync(stream, @"LCD TEXT<PCB-A ONLINE\nRX/TX SELFTEST\nescaped\; semicolon\n0123456789 ABCDEF>", ct);
@@ -107,6 +150,15 @@ internal static class AsciiClient
         await SendAsync(stream, "NONSENSE", ct);
         await Task.Delay(400, ct);
 
+        if (simplified) await RunMarqueeAsync(stream, ct);
+        else await RunPanelAnimationAsync(stream, ct);
+
+        await SendAsync(stream, "SYS STAT", ct);
+        await Task.Delay(300, ct);
+    }
+
+    private static async Task RunPanelAnimationAsync(Stream stream, CancellationToken ct)
+    {
         Console.WriteLine();
         Console.WriteLine("  panel animation (about 12 s)...");
 
@@ -136,9 +188,34 @@ internal static class AsciiClient
             await stream.FlushAsync(ct);
             await Task.Delay(50, ct);
         }
+    }
 
-        await SendAsync(stream, "SYS STAT", ct);
-        await Task.Delay(300, ct);
+    /// <summary>The simplified build's finale: a marquee on the 27x8 LCD, chased across the LEDs.</summary>
+    private static async Task RunMarqueeAsync(Stream stream, CancellationToken ct)
+    {
+        // This build has no pixel panel: PANEL is answered OK and changes nothing.
+        await SendAsync(stream, "PANEL RECT<0, 0, 360, 120, 0x0A1830FF, true>", ct);
+        await Task.Delay(400, ct);
+
+        Console.WriteLine();
+        Console.WriteLine("  lcd marquee (about 6 s)...");
+
+        const int columns = 27;
+        const string marquee = "    NEKO PCB EMULATOR  ·  PCB-A  ·  16 LEDS + 27x8 LCD    ";
+        for (int frame = 0; frame < 120 && !ct.IsCancellationRequested; frame++)
+        {
+            int offset = frame % marquee.Length;
+            string row = (marquee[offset..] + marquee[..offset])[..columns];
+            string bar = new string('#', frame % (columns + 1)).PadRight(columns, '.');
+
+            var batch = new StringBuilder();
+            batch.Append($@"LCD TEXT<PCB-A ONLINE\n\n{row}\n\nframe {frame,3}\n{bar}>;LCD SHOW;");
+            batch.Append($"LIGHT[{frame % 16}] 0x{(frame * 13 % 256):X2}80FFFF true 300;");
+
+            await stream.WriteAsync(Wire.GetBytes(batch.ToString()), ct);
+            await stream.FlushAsync(ct);
+            await Task.Delay(50, ct);
+        }
     }
 
     private static async Task SendAsync(Stream stream, string statement, CancellationToken ct, bool quiet = false)

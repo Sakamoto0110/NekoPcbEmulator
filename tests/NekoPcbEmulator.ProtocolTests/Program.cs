@@ -68,6 +68,17 @@ internal static class Program
 
             if (!external)
             {
+                // PCB-A's simplified build, on its own isolated TCP host.
+                var simplifiedDevice = new PcbADevice(new LogSink(), simplified: true);
+                using var simplifiedHost = new PcbHost(simplifiedDevice, 0, "protocol-tests-a-simplified");
+                simplifiedHost.PowerOn();
+                using (var simplifiedClient = WireClient.Tcp(new Uri(simplifiedHost.Endpoint).Port))
+                {
+                    var simplified = new SimplifiedCases(simplifiedClient, simplifiedDevice);
+                    simplified.Run();
+                    cases.Results.AddRange(simplified.Results);
+                }
+
                 var pipes = new PipeCases();
                 pipes.Run();
                 cases.Results.AddRange(pipes.Results);

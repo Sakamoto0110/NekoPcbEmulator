@@ -46,7 +46,7 @@ public sealed class PcbACanvas : PcbCanvas
     private static readonly string[] UartPins = ["VCC", "TX", "RX", "GND"];
 
     private readonly PcbADevice _device;
-    private readonly LcdScreenRenderer _lcdRenderer = new();
+    private readonly LcdScreenRenderer _lcdRenderer = new(PcbADevice.FullLcdColumns, PcbADevice.FullLcdRows);
     private readonly PixelPanelRenderer _panelRenderer = new();
     private readonly Hotspot[] _hotspots;
 
@@ -69,12 +69,15 @@ public sealed class PcbACanvas : PcbCanvas
                 LedBounds(center),
                 PcbACommands.Light(index))),
 
-            new Hotspot("LCD1 · character LCD 20x4", LcdModule, PcbACommands.Lcd(), CornerRadius: 9f),
+            new Hotspot("LCD1 · character LCD 20x4", LcdModule, PcbACommands.Lcd(includeSlots: true), CornerRadius: 9f),
             new Hotspot("U1 · controller", Mcu, PcbACommands.System(), CornerRadius: 3f),
         ];
     }
 
     public override SizeF DesignSize => new(1240, 900);
+
+    /// <summary>Just the board, plus enough to keep its edge stroke from being clipped.</summary>
+    public override RectangleF DesignBounds => RectangleF.Inflate(Board, 3, 3);
 
     public override IReadOnlyList<Hotspot> Hotspots => _hotspots;
 

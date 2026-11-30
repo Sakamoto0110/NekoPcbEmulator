@@ -36,6 +36,12 @@ public sealed record StartupOptions
     /// </summary>
     public bool HideLauncher { get; private init; }
 
+    /// <summary>
+    /// Starts PCB-A as the simplified build: 27x8 LCD, no memory slots, no pixel panel. Same
+    /// as ticking "Simplified mode" on its launcher card, but usable with <c>--no-main</c>.
+    /// </summary>
+    public bool SimplifiedA { get; private init; }
+
     public static StartupOptions Parse(string[] args)
     {
         var options = new StartupOptions();
@@ -86,6 +92,11 @@ public sealed record StartupOptions
                 case "--no-main":
                 case "--hide-launcher":
                     options = options with { HideLauncher = true };
+                    break;
+
+                case "--simplified":
+                case "--simplified-a":
+                    options = options with { SimplifiedA = true };
                     break;
             }
         }
