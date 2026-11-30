@@ -15,8 +15,8 @@ control app, or a script. The included `TestClient` is simply a reference for co
 
 - **PCB-A** — raw ASCII protocol. 16 RGBA LEDs in a 4x4 grid, with optional auto-off,
   a 20x4 character LCD with 5 memory slots, and a 360x120 RGBA LED panel supporting
-  POINT / LINE / RECT. A **simplified mode** keeps the LEDs and a larger 27x8 LCD only, where
-  `LCD SHOW<text>` shows text directly; the slot and panel commands become NO-OPs.
+  POINT / LINE / RECT. A **simplified mode** (since 1.3.0) keeps the LEDs and a larger 27x8 LCD
+  only, where `LCD SHOW<text>` shows text directly; the slot and panel commands become NO-OPs.
 - **PCB-B** — framed binary protocol. An addressable 5x5 grid at the end of a ribbon cable,
   with per-LED color and on-time.
 
@@ -49,10 +49,17 @@ version and verify the hash. The executables inside the ZIP are `NekoPcbEmulator
 NekoPcbEmulator.App.exe --power all --no-main --port-a 5001 --port-b 5002
 ```
 
+For PCB-A in simplified mode, add `--simplified` (1.3.0 or newer):
+
+```powershell
+NekoPcbEmulator.App.exe --power all --no-main --port-a 5001 --port-b 5002 --simplified
+```
+
 **3. Wait until ready.** There is no readiness signal: retry connecting to each port until
 successful. Boards start sequentially, A followed by B, and the emulator is ready only when **all**
 requested boards respond. Stop waiting if the process exits, and use a timeout. Then confirm which board
-you are talking to: `SYS ID;` on A, `GET_INFO` on B.
+you are talking to: `SYS ID;` on A, `GET_INFO` on B. On A, `SYS ID` also tells the two modes apart:
+`LCD=20x4x5 PANEL=360x120` is the full board, `LCD=27x8x0 PANEL=0x0` the simplified one.
 
 **4. Shut down.** Terminate the process, or close the last board window when using `--no-main`: the
 app exits with code 0. No state is saved to disk: each process starts with the boards reset.
@@ -64,6 +71,9 @@ What to know before relying on this:
   `--no-main`, the process then closes everything and exits with code **2**, and a board that already started
   may briefly accept connections before that happens. Without `--no-main`, the launcher stays open
   with the boards that started successfully.
+- **Simplified mode needs 1.3.0 or newer.** Older versions ignore `--simplified` like any unknown
+  flag and start the full board without an error, so check `SYS ID` instead of trusting the flag.
+  The full board behaves exactly as in 1.2.1.
 - **The three 1.2.0 failures were fixed in 1.2.1:** in 1.2.0, a busy port opened a modal dialog,
   the 8th named pipe client received no response, and closing the last board with `--no-main`
   crashed the app (`0xC00000FD`). Pin version 1.2.1 or newer.
@@ -192,7 +202,7 @@ It builds with warnings treated as errors, runs the isolated protocol suite, pub
 Windows x64 package flavors, and tests both packaged applications and reference clients.
 Protocol reports and validated packages are retained as workflow artifacts.
 
-Release tags such as `v1.2.1` must match `Version` in `Directory.Build.props`. Pushing a release
+Release tags such as `v1.3.0` must match `Version` in `Directory.Build.props`. Pushing a release
 tag reruns the same CI workflow and publishes its validated ZIP packages and SHA-256
 checksums to GitHub Releases. The release workflow cannot publish if validation fails.
 

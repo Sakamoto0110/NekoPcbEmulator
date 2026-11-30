@@ -4,8 +4,9 @@
 1.2.0). O que mudou em relação à 1.0 está em [Histórico de versões](#histórico-de-versões).
 
 A placa existe em duas montagens com o mesmo protocolo: a **completa** (padrão), descrita
-abaixo, e a **simplificada**, com LCD maior e sem memória nem painel de pixels. As diferenças
-estão em [Modo simplificado](#modo-simplificado).
+abaixo, e a **simplificada** (desde o NekoPcbEmulator 1.3.0), com LCD maior e sem memória nem
+painel de pixels. As diferenças estão em [Modo simplificado](#modo-simplificado); as seções
+abaixo avisam onde elas valem.
 
 Stream de bytes puro, sem framing binário. O host manda **statements** terminados por `;`,
 a placa responde com uma linha `OK`/`ERR` também terminada por `;`.
@@ -144,6 +145,10 @@ LIGHT[3] 0x20FF60FF false 2000;    -> ERR BAD_ARGS a duration needs state true;
 
 ## LCD de caracteres (20x4, 5 slots)
 
+> **Modo simplificado:** o LCD é 27x8 e não tem slots. `LCD SAVE` e `LCD LOAD` são NO-OP, e
+> `LCD SHOW` também aceita o texto direto (`LCD SHOW<texto>;`). Veja
+> [Modo simplificado](#modo-simplificado).
+
 Três buffers, exatamente na forma dos comandos:
 
 | Buffer | Escrito por | Lido por |
@@ -181,6 +186,9 @@ LCD LOAD<7>;                                       -> ERR RANGE slot 7 outside 0
 ---
 
 ## Painel de pixels RGBA (360x120)
+
+> **Modo simplificado:** não há painel. Todo comando `PANEL` continua validado igual, mas um
+> comando válido é NO-OP. Veja [Modo simplificado](#modo-simplificado).
 
 Origem no canto superior esquerdo. Tudo é recortado silenciosamente: desenhar fora do painel
 não é erro.
@@ -222,12 +230,14 @@ SYS RESET;    -> OK;
 
 - `SYS ID` descreve a placa: `ASCII/<versão do protocolo>`, `LIGHTS=<quantidade>`,
   `LCD=<colunas>x<linhas>x<slots>` e `PANEL=<largura>x<altura>`. É por ele que um cliente
-  descobre quantos LEDs existem e se `MS` é suportado.
+  descobre quantos LEDs existem, se `MS` é suportado e **em qual montagem está**: o modo
+  simplificado responde `LCD=27x8x0 PANEL=0x0` (um zero indica periférico ausente).
 - `SYS STAT` devolve os contadores da placa, somando todos os clientes:
   - `CMD`: statements não vazios recebidos, aceitos ou recusados, incluindo o próprio `SYS STAT`.
     Um `OVERFLOW` não entra aqui.
   - `ERR`: respostas `ERR`, incluindo `OVERFLOW`.
-  - `LIT`: pixels do painel com **alfa diferente de 0**. Preto opaco (`0x000000FF`) conta.
+  - `LIT`: pixels do painel com **alfa diferente de 0**. Preto opaco (`0x000000FF`) conta. No
+    modo simplificado, que não tem painel, é sempre `0`.
 - `SYS RESET` limpa LEDs e contagens de tempo, LCD (tela, staging e slots), painel e contadores.
   Como o próprio reset zera `CMD`, um `SYS STAT` logo em seguida responde `CMD=1 ERR=0 LIT=0`.
   A tecla F5 na janela da placa faz o mesmo.
@@ -236,7 +246,9 @@ SYS RESET;    -> OK;
 
 ## Modo simplificado
 
-Uma segunda montagem da PCB-A: os mesmos 16 LEDs, um **LCD 27x8** e nada mais. Escolha pela
+Disponível desde o NekoPcbEmulator 1.3.0. Uma segunda montagem da PCB-A: os mesmos 16 LEDs,
+um **LCD 27x8** e nada mais. Versões anteriores ignoram `--simplified` sem erro e sobem a placa
+completa, então confirme a montagem pelo `SYS ID`. Escolha pela
 checkbox **Simplified mode** no card da PCB-A no launcher (com a placa desligada) ou com
 `--simplified` na linha de comando. Trocar de montagem reinicia a placa.
 
@@ -309,6 +321,20 @@ resposta em `;` com segurança.
 ---
 
 ## Histórico de versões
+
+### ASCII/1.1, modo simplificado — NekoPcbEmulator 1.3.0
+
+A versão do protocolo não muda: nenhum comando sai e o formato das respostas é o mesmo. A placa
+completa continua igual à 1.2.1. A novidade é a [montagem simplificada](#modo-simplificado), que
+responde assim onde difere:
+
+| | completa | simplificada |
+|---|---|---|
+| `SYS ID` | `LCD=20x4x5 PANEL=360x120` | `LCD=27x8x0 PANEL=0x0` |
+| `LCD SHOW<texto>` | `ERR SYNTAX` | mostra o texto direto |
+| `LCD SAVE` / `LCD LOAD` | gravam / carregam slot | NO-OP |
+| `PANEL ...` | desenham no painel | NO-OP |
+| `LIT` em `SYS STAT` | pixels acesos do painel | sempre `0` |
 
 ### ASCII/1.1 — NekoPcbEmulator 1.2.0
 

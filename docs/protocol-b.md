@@ -1,6 +1,6 @@
 # PCB-B — protocolo binário com framing
 
-**Versão atual: `1`** (informada por `GET_INFO`), sem mudanças até o NekoPcbEmulator 1.2.1.
+**Versão atual: `1`** (informada por `GET_INFO`), sem mudanças até o NekoPcbEmulator 1.3.0.
 
 Montado só com peças padrão de firmware: sync word de 2 bytes, length explícito, sequence number,
 opcode, payload e **CRC-16/CCITT-FALSE**. Nada proprietário — dá pra validar o checksum contra
