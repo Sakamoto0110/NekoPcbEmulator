@@ -1,0 +1,9 @@
+{
+  "name": "Scenario A - physical hardware fault",
+  "description": "PCB-A simplified: LED 7 sticks off on the next command that drives it. Requested and effective state diverge until LED 7 is restored. Start with --simplified.",
+  "boards": {
+    "PCB-A": [
+      { "kind": "LedStuckOff", "target": "led:7", "mode": "Persistent" }
+    ]
+  }
+}

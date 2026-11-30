@@ -154,9 +154,9 @@ public sealed class PcbASimplifiedCanvas : PcbCanvas
             _snapshot.Errors > 0 ? PcbPalette.Warn : PcbPalette.Readout,
             RectangleF.Inflate(StatusPlate, -8, -5));
 
-        for (int i = 0; i < LedCenters.Length && i < _snapshot.Lights.Length; i++)
+        for (int i = 0; i < LedCenters.Length && i < _snapshot.EffectiveLights.Length; i++)
         {
-            var light = _snapshot.Lights[i];
+            var light = _snapshot.EffectiveLights[i];
             BoardPainter.DrawLed(g, LedCenters[i], LedRadius, light.Emitted);
 
             if (light.IsTimed)
@@ -164,7 +164,7 @@ public sealed class PcbASimplifiedCanvas : PcbCanvas
                     BoardPainter.ToColor(light.Color));
         }
 
-        _lcdRenderer.Draw(g, LcdGlass, _snapshot.LcdLines);
+        _lcdRenderer.Draw(g, LcdGlass, _snapshot.EffectiveLcdLines);
     }
 
     /// <summary>Plastic module frame with a recessed window.</summary>

@@ -20,6 +20,11 @@ control app, or a script. The included `TestClient` is simply a reference for co
 - **PCB-B** — framed binary protocol. An addressable 5x5 grid at the end of a ribbon cable,
   with per-LED color and on-time.
 
+**Fault injection** (since 1.4.0) breaks PCB-A simplified and PCB-B on purpose — dropped and
+delayed replies, corrupted frames, stuck LEDs, lost power — from the **Fault Studio** window or a
+scenario file, with every request traced as structured events. See
+[`docs/fault-injection.md`](docs/fault-injection.md).
+
 Changes in each version are listed in [GitHub Releases](https://github.com/Sakamoto0110/NekoPcbEmulator/releases).
 
 .NET 10 / VS 2026 solution (`NekoPcbEmulator.slnx`).
@@ -55,6 +60,13 @@ For PCB-A in simplified mode, add `--simplified` (1.3.0 or newer):
 NekoPcbEmulator.App.exe --power all --no-main --port-a 5001 --port-b 5002 --simplified
 ```
 
+To meet deliberate faults, add a scenario file and, optionally, an event export (1.4.0 or newer;
+see [`docs/fault-injection.md`](docs/fault-injection.md)):
+
+```powershell
+NekoPcbEmulator.App.exe --power all --no-main --simplified --faults scenario.json --fault-events events.jsonl
+```
+
 **3. Wait until ready.** There is no readiness signal: retry connecting to each port until
 successful. Boards start sequentially, A followed by B, and the emulator is ready only when **all**
 requested boards respond. Stop waiting if the process exits, and use a timeout. Then confirm which board
@@ -74,6 +86,9 @@ What to know before relying on this:
 - **Simplified mode needs 1.3.0 or newer.** Older versions ignore `--simplified` like any unknown
   flag and start the full board without an error, so check `SYS ID` instead of trusting the flag.
   The full board behaves exactly as in 1.2.1.
+- **Fault injection needs 1.4.0 or newer**, and is off unless a scenario or the Fault Studio arms
+  it. Older versions ignore `--faults` silently and run a healthy board. With no rule armed, the
+  wire behaviour is exactly that of 1.3.0.
 - **The three 1.2.0 failures were fixed in 1.2.1:** in 1.2.0, a busy port opened a modal dialog,
   the 8th named pipe client received no response, and closing the last board with `--no-main`
   crashed the app (`0xC00000FD`). Pin version 1.2.1 or newer.
@@ -114,8 +129,30 @@ dotnet run --project src/NekoPcbEmulator.App -- --power all
 | `--com-a <name>` / `--com-b <name>` | emulator-side serial ports (default COM5 / COM4) |
 | `--no-main` / `--hide-launcher` | hides the launcher and keeps the boards open; only takes effect with `--power`. If a requested board fails to power on, exits with code 2; closing the last board exits the app |
 | `--simplified` | starts PCB-A in simplified mode (27x8 LCD, no memory slots, no pixel panel); same as the **Simplified mode** box on its launcher card |
+| `--faults <file>` | arms a fault scenario at startup and enables fault injection on the boards it covers; PCB-A rules need `--simplified` (since 1.4.0) |
+| `--fault-events <file>` | writes both boards' events as JSON Lines when the application closes (since 1.4.0) |
+| `--fault-studio` | opens the Fault Studio window at startup (since 1.4.0) |
 
 Inside a board window, **F5** resets that board.
+
+**Ctrl+T** keeps any window on top of other applications (since 1.4.0): a board window, the
+launcher or the Fault Studio. The same switch is in each window's title-bar menu (right-click
+the title, or Alt+Space), and as a **Keep on top** checkbox in the launcher footer; a board
+window says "on top" in its title while it is.
+
+## Fault injection
+
+**Fault Studio**, in the launcher footer, arms faults on PCB-A simplified and PCB-B and observes
+both boards: rules and installed effects, each LED as requested against what it really shows,
+and a timeline of every request through RX, decoder, dispatcher, execution, reply and TX, with
+an inspector that decodes the bytes. Injection is off until enabled per board; the full PCB-A
+board has none. Faults damage or withhold what the board really produces and never add
+commands, tokens or error codes to the protocols. Its **compact view** sits beside a consumer
+for demos: pick a board, arm, run the operation, see the fault fire and restore it.
+
+The same rules run headless: `--faults <scenario.json>` arms a scenario at startup, and an in-process
+harness drives `PcbDevice.Faults` directly. The fault matrix, rule model, telemetry and the three
+demonstration scenarios are in [`docs/fault-injection.md`](docs/fault-injection.md).
 
 ## Sending commands from the board window
 
@@ -186,6 +223,13 @@ External mode checks wire-visible behavior; LED, LCD, and framebuffer snapshot c
 against isolated hosts, and so do the PCB-A simplified-mode cases, on a second in-process board.
 Test runs reset both boards and exercise deliberate protocol errors.
 
+Fault injection is covered by its own cases, each on fresh in-process boards, plus the three
+demonstration scenarios. To run only the scenarios, narrated step by step:
+
+```bash
+dotnet run --project tests/NekoPcbEmulator.ProtocolTests -c Release -- --fault-scenarios
+```
+
 For a running emulator using TCP, pass `--external-tcp` with optional `--port-a` and `--port-b`.
 
 Unattended startup (`--power` with busy ports, with and without `--no-main`) is checked against an
@@ -202,7 +246,7 @@ It builds with warnings treated as errors, runs the isolated protocol suite, pub
 Windows x64 package flavors, and tests both packaged applications and reference clients.
 Protocol reports and validated packages are retained as workflow artifacts.
 
-Release tags such as `v1.3.0` must match `Version` in `Directory.Build.props`. Pushing a release
+Release tags such as `v1.4.0` must match `Version` in `Directory.Build.props`. Pushing a release
 tag reruns the same CI workflow and publishes its validated ZIP packages and SHA-256
 checksums to GitHub Releases. The release workflow cannot publish if validation fails.
 
@@ -324,6 +368,8 @@ ports do not inherently require these com0com-specific security changes.
 - [`docs/protocol-a.md`](docs/protocol-a.md) — raw ASCII, statements terminated by `;`
   (`ASCII/1.1`: 16 LEDs and optional time in `LIGHT`; simplified mode and version history in the document)
 - [`docs/protocol-b.md`](docs/protocol-b.md) — binary frames with CRC-16/CCITT-FALSE (version 1)
+- [`docs/fault-injection.md`](docs/fault-injection.md) — deliberate faults on both protocols and
+  the telemetry that traces them; nothing on the wire changes while no fault is armed
 
 Summary of what you can assume for both:
 
@@ -349,16 +395,17 @@ NekoPcbEmulator.slnx
 │   ├── LogSink.cs              lock-free log buffer
 │   ├── PcbHost.cs              connects device + port ("powering on the board")
 │   ├── Transport/              TCP, named pipe, and serial over a shared base
+│   ├── Faults/                 fault rules, injector, effects, telemetry, scenarios
 │   └── Devices/
-│       ├── PcbA/               ASCII parser, indicators, LCD, pixel panel
-│       └── PcbB/               binary framing, CRC16, LED grid
+│       ├── PcbA/               ASCII parser, indicators, LCD, pixel panel, reply faults
+│       └── PcbB/               binary framing, CRC16, LED grid, frame faults
 ├── src/NekoPcbEmulator.App/             net10.0-windows — WinForms
-│   ├── Forms/                  launcher, board window, card, command dialog
+│   ├── Forms/                  launcher, board window, card, command dialog, Fault Studio
 │   ├── Interaction/            command catalog for each peripheral
 │   └── Rendering/              board rendering
 ├── src/NekoPcbEmulator.TestClient/      net10.0 — reference client
 ├── tests/NekoPcbEmulator.ProtocolTests/ net10.0 — regression tests for both protocols
-└── docs/                       protocols and release notes
+└── docs/                       protocols, fault injection, scenarios, release notes
 ```
 
 The core has no knowledge of the UI. Device state is mutated by socket threads under a lock and

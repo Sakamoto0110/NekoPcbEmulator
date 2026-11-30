@@ -43,6 +43,9 @@ foreach ($flavor in @('self-contained', 'framework-dependent')) {
     foreach ($protocol in @('a', 'b')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot "docs/protocol-$protocol.md") -Destination $docsPath
     }
+    # Fault injection guide and the scenario files it refers to, usable with --faults.
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/fault-injection.md') -Destination $docsPath
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/fault-scenarios') -Destination $docsPath -Recurse
     Set-Content -LiteralPath (Join-Path $packageRoot 'VERSION.txt') -Value $version -Encoding ascii
     Set-Content -LiteralPath (Join-Path $packageRoot 'BUILD-COMMIT.txt') -Value $commit -Encoding ascii
     $archive = Join-Path $outputPath "NekoPcbEmulator-$version-win-x64-$flavor.zip"

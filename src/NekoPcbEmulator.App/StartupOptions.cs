@@ -42,6 +42,18 @@ public sealed record StartupOptions
     /// </summary>
     public bool SimplifiedA { get; private init; }
 
+    /// <summary>
+    /// A fault scenario file (<see cref="Core.Faults.FaultScenario"/>) armed at startup. Enables
+    /// fault injection on the boards it has rules for; PCB-A rules need <c>--simplified</c>.
+    /// </summary>
+    public string? FaultScenarioPath { get; private init; }
+
+    /// <summary>Where to write both boards' fault and traffic events, as JSON Lines, on exit.</summary>
+    public string? FaultEventsPath { get; private init; }
+
+    /// <summary>Opens the Fault Studio window at startup, alongside the launcher or the boards.</summary>
+    public bool ShowFaultStudio { get; private init; }
+
     public static StartupOptions Parse(string[] args)
     {
         var options = new StartupOptions();
@@ -97,6 +109,18 @@ public sealed record StartupOptions
                 case "--simplified":
                 case "--simplified-a":
                     options = options with { SimplifiedA = true };
+                    break;
+
+                case "--faults" when i + 1 < args.Length:
+                    options = options with { FaultScenarioPath = args[++i] };
+                    break;
+
+                case "--fault-events" when i + 1 < args.Length:
+                    options = options with { FaultEventsPath = args[++i] };
+                    break;
+
+                case "--fault-studio":
+                    options = options with { ShowFaultStudio = true };
                     break;
             }
         }

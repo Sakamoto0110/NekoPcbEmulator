@@ -1,3 +1,4 @@
+using NekoPcbEmulator.Core.Faults;
 using NekoPcbEmulator.Core.Transport;
 
 namespace NekoPcbEmulator.Core.Devices;
@@ -26,7 +27,7 @@ public abstract class PcbDevice : IPortHandler
     public abstract string ProtocolName { get; }
 
     /// <summary>Incremented whenever anything visible changes.</summary>
-    public long StateVersion => Interlocked.Read(ref _stateVersion);
+    public long StateVersion => Interlocked.Read(ref _stateVersion) + (Faults?.Version ?? 0);
 
     /// <summary>
     /// True when state can change without any incoming traffic (the LED timeouts), which
@@ -43,4 +44,10 @@ public abstract class PcbDevice : IPortHandler
     public virtual void OnDisconnected(IPortConnection connection) { }
 
     public abstract void OnReceived(IPortConnection connection, ReadOnlySpan<byte> data);
+
+    /// <summary>
+    /// Fault injection and telemetry for this board, or null where faults are not available
+    /// (the full PCB-A build).
+    /// </summary>
+    public virtual FaultInjector? Faults => null;
 }

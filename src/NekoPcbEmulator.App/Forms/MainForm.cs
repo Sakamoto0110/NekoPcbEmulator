@@ -4,6 +4,7 @@ using NekoPcbEmulator.App.Rendering;
 using NekoPcbEmulator.Core;
 using NekoPcbEmulator.Core.Devices.PcbA;
 using NekoPcbEmulator.Core.Devices.PcbB;
+using NekoPcbEmulator.Core.Faults;
 
 namespace NekoPcbEmulator.App.Forms;
 
@@ -26,9 +27,11 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _pump = new() { Interval = 100 };
 
     private readonly StartupOptions _startup;
+    private readonly KeepOnTop _keepOnTop;
 
     public MainForm(StartupOptions? startup = null)
     {
+        _keepOnTop = new KeepOnTop(this);
         _startup = startup ?? StartupOptions.Parse([]);
 
         _hostA = new PcbHost(new PcbADevice(_log, _startup.SimplifiedA), _startup.PortA, pipeName: "pcb-a")
@@ -65,7 +68,94 @@ public sealed class MainForm : Form
         _pump.Tick += OnPump;
         _pump.Start();
 
+        ArmStartupFaults();
         _log.Write("host", LogLevel.Info, "ready — power a board to open its port");
+    }
+
+    private FaultStudioForm? _studio;
+
+    /// <summary>
+    /// <c>--faults</c>: arms a scenario file before any board is powered, so a scripted run
+    /// meets the faults from its very first request. Problems go to the log and stderr.
+    /// </summary>
+    private void ArmStartupFaults()
+    {
+        if (_startup.FaultScenarioPath is not { } path) return;
+
+        try
+        {
+            var scenario = FaultScenario.Load(path);
+            foreach (var host in new[] { _hostA, _hostB })
+            {
+                if (!scenario.Boards.TryGetValue(host.Device.Id, out var specs) || specs.Count == 0) continue;
+
+                if (host.Device.Faults is not { } faults)
+                {
+                    Report($"{host.Device.Id}: fault rules need the simplified build (--simplified); {specs.Count} rule(s) skipped");
+                    continue;
+                }
+
+                var armed = scenario.ArmOn(faults);
+                _log.Write("faults", LogLevel.Info, $"{host.Device.Id}: armed {armed.Count} rule(s) from {Path.GetFileName(path)}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Report($"fault scenario {path}: {ex.Message}");
+        }
+
+        void Report(string message)
+        {
+            _log.Write("faults", LogLevel.Error, message);
+            Console.Error.WriteLine($"faults: {message}");
+        }
+    }
+
+    /// <summary><c>--fault-events</c>: both boards' events, oldest first, as JSON Lines.</summary>
+    private void ExportFaultEvents()
+    {
+        if (_startup.FaultEventsPath is not { } path) return;
+
+        try
+        {
+            var events = new[] { _hostA, _hostB }
+                .Select(host => host.Device.Faults)
+                .OfType<FaultInjector>()
+                .SelectMany(faults => faults.Events.All())
+                .OrderBy(entry => entry.Timestamp)
+                .ThenBy(entry => entry.Board, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Sequence);
+
+            using var writer = new StreamWriter(path);
+            FaultEventLog.Export(events, writer);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"faults: could not export events to {path}: {ex.Message}");
+        }
+    }
+
+    private void ShowFaultStudio()
+    {
+        if (_studio is { IsDisposed: false })
+        {
+            _studio.Activate();
+            return;
+        }
+
+        try
+        {
+            _studio = new FaultStudioForm(_hostA, _hostB);
+            _studio.Show(this);
+        }
+        catch (Exception ex)
+        {
+            // The boards keep running without the Studio; say why it did not open.
+            _studio?.Dispose();
+            _studio = null;
+            _log.Write("faults", LogLevel.Error, $"Fault Studio could not open: {ex.Message}");
+            Console.Error.WriteLine($"Fault Studio could not open: {ex}");
+        }
     }
 
     private void BuildLayout()
@@ -151,15 +241,27 @@ public sealed class MainForm : Form
             _log.Write("host", LogLevel.Info, "both boards reset");
         };
 
+        var studio = MakeFooterButton("Fault Studio", new Point(260, 14));
+        studio.Click += (_, _) => ShowFaultStudio();
+
         footer.Controls.Add(clear);
         footer.Controls.Add(reset);
+        footer.Controls.Add(studio);
+        var onTop = Studio.StudioTheme.Toggle("Keep on top");
+        onTop.Font = new Font("Segoe UI", 8.5f);
+        onTop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        onTop.CheckedChanged += (_, _) => _keepOnTop.On = onTop.Checked;
+        _keepOnTop.Changed += () => onTop.Checked = _keepOnTop.On;
+        footer.Controls.Add(onTop);
+        footer.Resize += (_, _) => onTop.Location = new Point(footer.ClientSize.Width - onTop.Width - 20, 20);
+
         footer.Controls.Add(new Label
         {
-            Text = "F5 inside a board window resets that board",
+            Text = "F5 resets a board · Ctrl+T keeps a window on top",
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = PcbPalette.TextDim,
             AutoSize = true,
-            Location = new Point(276, 22),
+            Location = new Point(396, 22),
         });
         return footer;
     }
@@ -343,6 +445,14 @@ public sealed class MainForm : Form
         DarkTitleBar.Apply(this);
     }
 
+    protected override void WndProc(ref Message m)
+    {
+        if (_keepOnTop is null || !_keepOnTop.HandleMessage(ref m)) base.WndProc(ref m);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        _keepOnTop.HandleKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -370,6 +480,8 @@ public sealed class MainForm : Form
             ShowInTaskbar = false;
             Hide();
         }
+
+        if (_startup.ShowFaultStudio) ShowFaultStudio();
     }
 
     private bool PowerOnAtStartup(PcbHost host, PcbCard card)
@@ -393,6 +505,7 @@ public sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _pump.Stop();
+        ExportFaultEvents();
         foreach (var window in _windows.Values.ToArray()) window.Close();
         _hostA.Dispose();
         _hostB.Dispose();

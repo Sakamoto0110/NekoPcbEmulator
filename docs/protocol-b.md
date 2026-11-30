@@ -1,6 +1,10 @@
 # PCB-B — protocolo binário com framing
 
-**Versão atual: `1`** (informada por `GET_INFO`), sem mudanças até o NekoPcbEmulator 1.3.0.
+**Versão atual: `1`** (informada por `GET_INFO`), sem mudanças até o NekoPcbEmulator 1.4.0.
+
+A placa aceita injeção de falhas (desde o NekoPcbEmulator 1.4.0): frames com CRC errado,
+truncados ou fora de sincronia, respostas perdidas, LEDs com defeito. Desligada por padrão; com
+ela desligada, nada neste documento muda. Ver [`fault-injection.md`](fault-injection.md).
 
 Montado só com peças padrão de firmware: sync word de 2 bytes, length explícito, sequence number,
 opcode, payload e **CRC-16/CCITT-FALSE**. Nada proprietário — dá pra validar o checksum contra

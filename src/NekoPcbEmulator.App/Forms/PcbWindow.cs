@@ -14,6 +14,7 @@ public sealed class PcbWindow : Form
     private readonly PcbHost _host;
     private readonly PcbCanvas _canvas;
     private readonly System.Windows.Forms.Timer _frameTimer = new() { Interval = 16 };
+    private readonly KeepOnTop _keepOnTop;
 
     private string _title = "";
 
@@ -29,6 +30,13 @@ public sealed class PcbWindow : Form
         MinimumSize = new Size(clientSize.Width / 2, clientSize.Height / 2);
         StartPosition = FormStartPosition.Manual;
         KeyPreview = true;
+
+        _keepOnTop = new KeepOnTop(this);
+        _keepOnTop.Changed += () =>
+        {
+            _title = "";
+            UpdateTitle();
+        };
 
         canvas.Dock = DockStyle.Fill;
         Controls.Add(canvas);
@@ -53,12 +61,20 @@ public sealed class PcbWindow : Form
     private void UpdateTitle()
     {
         int clients = _host.ClientCount;
-        string title = $"{_host.Device.DisplayName}  —  {_host.Endpoint}  —  {clients} client(s)";
+        string title = $"{_host.Device.DisplayName}  —  {_host.Endpoint}  —  {clients} client(s)" + (TopMost ? "  —  on top" : "");
         if (title == _title) return;
 
         _title = title;
         Text = title;
     }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (_keepOnTop is null || !_keepOnTop.HandleMessage(ref m)) base.WndProc(ref m);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        _keepOnTop.HandleKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {

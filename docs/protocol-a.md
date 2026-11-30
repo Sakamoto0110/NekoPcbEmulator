@@ -8,6 +8,10 @@ abaixo, e a **simplificada** (desde o NekoPcbEmulator 1.3.0), com LCD maior e se
 painel de pixels. As diferenças estão em [Modo simplificado](#modo-simplificado); as seções
 abaixo avisam onde elas valem.
 
+A montagem simplificada aceita injeção de falhas (desde o NekoPcbEmulator 1.4.0): respostas
+perdidas, atrasadas ou corrompidas, LEDs e LCD com defeito. Desligada por padrão; com ela
+desligada, nada neste documento muda. Ver [`fault-injection.md`](fault-injection.md).
+
 Stream de bytes puro, sem framing binário. O host manda **statements** terminados por `;`,
 a placa responde com uma linha `OK`/`ERR` também terminada por `;`.
 

@@ -59,6 +59,9 @@ public enum FrameDecodeStatus
 
 public readonly record struct DecodedFrame(byte Seq, byte Cmd, byte[] Data);
 
+/// <summary>Callback over one complete frame (sync through CRC), which it may modify.</summary>
+public delegate void FrameInspector(Span<byte> frame);
+
 /// <summary>
 /// Per-connection stream decoder. Scans for the sync pattern, discards anything before it,
 /// and on a CRC failure advances a single byte so a false sync inside noise cannot swallow a
@@ -73,6 +76,13 @@ public sealed class FrameDecoder
 
     /// <summary>Bytes thrown away as noise. A healthy link keeps this at zero.</summary>
     public long DiscardedBytes { get; private set; }
+
+    /// <summary>
+    /// Sees each complete frame, in place, right before its CRC is checked. This is where
+    /// inbound corruption is injected, so the decoder rejects it exactly as it would a damaged
+    /// line. Null on a decoder nobody observes.
+    /// </summary>
+    public FrameInspector? BeforeChecksum { get; init; }
 
     public void Push(ReadOnlySpan<byte> data)
     {
@@ -122,6 +132,9 @@ public sealed class FrameDecoder
 
         int total = bodyLength + BinaryFrame.Overhead;
         if (_length < total) return FrameDecodeStatus.NeedMoreData;
+
+        // Called once per complete candidate frame, before its CRC is verified.
+        BeforeChecksum?.Invoke(_buffer.AsSpan(0, total));
 
         ushort computed = Crc16Ccitt.Compute(_buffer.AsSpan(2, bodyLength + 1));
         ushort received = (ushort)((_buffer[3 + bodyLength] << 8) | _buffer[4 + bodyLength]);

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using NekoPcbEmulator.Core.Faults;
 using NekoPcbEmulator.Core.Transport;
 
 namespace NekoPcbEmulator.Core.Devices.PcbA;
@@ -11,7 +12,9 @@ public sealed record PcbASnapshot(
     string[] LcdSlots,
     int LitPixels,
     long Commands,
-    long Errors);
+    long Errors,
+    LedState[] EffectiveLights,
+    string[] EffectiveLcdLines);
 
 /// <summary>
 /// PCB-A: a 4x4 grid of RGBA indicator LEDs and a character LCD, in one of two builds. Speaks
@@ -26,6 +29,10 @@ public sealed record PcbASnapshot(
 ///   wire: they are parsed and validated exactly as in the full build, so a client gets the
 ///   same <c>OK</c>/<c>ERR</c>, and a valid one is simply a no-op.</item>
 /// </list>
+///
+/// The simplified build also carries a <see cref="FaultInjector"/>: faults are injected at the
+/// real pipeline stages (RX, decode, dispatch, execution, reply, TX) and every request is
+/// reported as telemetry. The full build has none and runs exactly as it always has.
 /// </summary>
 public sealed class PcbADevice : PcbDevice
 {
@@ -41,8 +48,15 @@ public sealed class PcbADevice : PcbDevice
     private readonly IndicatorPanel _lights = new();
     private readonly ConcurrentDictionary<string, AsciiStatementReader> _readers = new();
 
+    /// <summary>
+    /// Serialises whole operations while faults are possible, so undoing one operation's
+    /// effect can never undo another connection's.
+    /// </summary>
+    private readonly Lock _operationGate = new();
+
     private LcdPanel _lcd = null!;
     private PixelPanel? _panel;
+    private FaultInjector? _faults;
 
     private long _commands;
     private long _errors;
@@ -62,9 +76,16 @@ public sealed class PcbADevice : PcbDevice
 
     public int LcdRows => _lcd.Rows;
 
+    /// <summary>Fault injection and telemetry. Only the simplified build has it; null on the full build.</summary>
+    public override FaultInjector? Faults => _faults;
+
     public override bool IsAnimating
     {
-        get { lock (Gate) return _lights.HasPendingTimeouts(); }
+        get
+        {
+            lock (Gate) if (_lights.HasPendingTimeouts()) return true;
+            return _faults?.IsAnimating ?? false;
+        }
     }
 
     /// <summary>
@@ -92,6 +113,27 @@ public sealed class PcbADevice : PcbDevice
             ? new LcdPanel(SimplifiedLcdColumns, SimplifiedLcdRows)
             : new LcdPanel(FullLcdColumns, FullLcdRows);
         _panel = simplified ? null : new PixelPanel();
+
+        if (!simplified)
+        {
+            _faults = null;
+            return;
+        }
+
+        var faults = new FaultInjector(Id, FaultBoards.Ascii, IndicatorPanel.Count);
+        faults.PowerRestored += () =>
+        {
+            Log.Write(Id, LogLevel.Info, "power restored: the board boots with empty state");
+            Reboot();
+        };
+        _faults = faults;
+    }
+
+    /// <summary>What a real reset or power cycle does: volatile state and half-read input are gone.</summary>
+    private void Reboot()
+    {
+        Reset();
+        foreach (var reader in _readers.Values) reader.Reset();
     }
 
     public override void Reset()
@@ -107,22 +149,43 @@ public sealed class PcbADevice : PcbDevice
         Touch();
     }
 
+    /// <summary>
+    /// Requested state, as the protocol set it, and effective state, what the hardware actually
+    /// shows once installed faults are applied. Identical on a healthy board.
+    /// </summary>
     public PcbASnapshot Snapshot()
     {
+        LedState[] lights;
+        LcdSnapshot lcd;
+        int lit;
+        long commands, errors;
+
         lock (Gate)
         {
             if (_lights.ApplyTimeouts() > 0) Touch();
-
-            var lcd = _lcd.Snapshot();
-            return new PcbASnapshot(
-                _lights.Snapshot(),
-                lcd.Lines,
-                lcd.Loaded,
-                lcd.Slots,
-                _panel?.LitPixelCount() ?? 0,
-                _commands,
-                _errors);
+            lights = _lights.Snapshot();
+            lcd = _lcd.Snapshot();
+            lit = _panel?.LitPixelCount() ?? 0;
+            commands = _commands;
+            errors = _errors;
         }
+
+        // Outside the lock: an effect ending here may power the board back up, which resets it.
+        var faults = _faults;
+        var effectiveLights = lights;
+        var effectiveLines = lcd.Lines;
+        if (faults is not null)
+        {
+            effectiveLights = new LedState[lights.Length];
+            for (int i = 0; i < lights.Length; i++)
+            {
+                var (on, color) = faults.EffectiveLed(i, lights[i].On, lights[i].Color, lights[i].RemainingMs, lights[i].DurationMs, null);
+                effectiveLights[i] = lights[i] with { On = on, Color = color };
+            }
+            effectiveLines = faults.EffectiveLcd(lcd.Lines);
+        }
+
+        return new PcbASnapshot(lights, lcd.Lines, lcd.Loaded, lcd.Slots, lit, commands, errors, effectiveLights, effectiveLines);
     }
 
     /// <summary>
@@ -139,51 +202,214 @@ public sealed class PcbADevice : PcbDevice
         }
     }
 
-    public override void OnConnected(IPortConnection connection) =>
+    public override void OnConnected(IPortConnection connection)
+    {
         _readers[connection.Id] = new AsciiStatementReader();
+        _faults?.OnConnected(connection);
+    }
 
-    public override void OnDisconnected(IPortConnection connection) =>
+    public override void OnDisconnected(IPortConnection connection)
+    {
         _readers.TryRemove(connection.Id, out _);
+        _faults?.OnDisconnected(connection);
+    }
 
     public override void OnReceived(IPortConnection connection, ReadOnlySpan<byte> data)
     {
+        // RX transport stage. Only the simplified build has an injector.
+        var faults = _faults;
+        if (faults is not null)
+        {
+            if (!faults.OnReceive(connection, data, out byte[]? replaced)) return;
+            if (replaced is not null) data = replaced;
+        }
+
         var reader = _readers.GetOrAdd(connection.Id, static _ => new AsciiStatementReader());
 
-        var response = new StringBuilder();
+        // The full build batches replies as text, exactly as before; the simplified build keeps
+        // each reply's bytes and operation so the reply and TX stages can act on it.
+        var response = faults is null ? new StringBuilder() : null;
+        var replies = new List<(FaultOperation? Operation, byte[] Bytes)>();
+
         reader.Push(data, statement =>
         {
             if (statement is null)
             {
                 Interlocked.Increment(ref _errors);
                 Log.Write(Id, LogLevel.Warn, $"{connection.Id} statement exceeded the length limit");
-                Append(response, Error("OVERFLOW", "statement too long"));
+                faults?.DecodeFailed(connection.Id, "statement exceeded the length limit");
+                Reply(null, Error("OVERFLOW", "statement too long"));
                 return;
             }
 
             Log.Write(Id, LogLevel.Rx, $"{connection.Id} {statement};");
             Interlocked.Increment(ref _commands);
 
-            string result;
-            try
+            if (faults is null)
             {
-                result = Execute(statement);
-            }
-            catch (Exception ex)
-            {
-                result = Error("INTERNAL", ex.Message);
+                Reply(null, Run(statement, null));
+                return;
             }
 
-            if (result.StartsWith("ERR", StringComparison.Ordinal)) Interlocked.Increment(ref _errors);
-            Append(response, result);
+            var operation = faults.Begin(connection.Id, statement + ";", Wire.GetBytes(statement + ";"));
+            if (RunWithFaults(faults, connection, statement, operation) is { } result) Reply(operation, result);
         });
 
-        if (response.Length == 0) return;
+        void Reply(FaultOperation? operation, string result)
+        {
+            if (result.StartsWith("ERR", StringComparison.Ordinal)) Interlocked.Increment(ref _errors);
+            if (response is not null) Append(response, result);
+            else replies.Add((operation, EncodeReply(faults!, operation, result)));
+        }
+
+        if (faults is not null)
+        {
+            if (replies.Count == 0) return;
+            foreach (var (_, bytes) in replies)
+                Log.Write(Id, LogLevel.Tx, $"{connection.Id} {FaultEventLog.Printable(bytes).Replace("\\r\\n", "")}");
+            faults.Send(connection, replies);
+            return;
+        }
+
+        if (response!.Length == 0) return;
 
         string text = response.ToString();
         foreach (string line in text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
             Log.Write(Id, LogLevel.Tx, $"{connection.Id} {line}");
 
         connection.Send(Wire.GetBytes(text));
+    }
+
+    private string Run(string statement, FaultOperation? operation)
+    {
+        try
+        {
+            return Execute(statement, operation);
+        }
+        catch (Exception ex)
+        {
+            return Error("INTERNAL", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Dispatch and execution stages. The statement always runs through the real dispatcher
+    /// first, so validation, NO-OP detection and targets are the board's own; execution faults
+    /// are then decided against that outcome, undoing the execution where the fault says it
+    /// never happened. Returns the reply, or null when the board sends none.
+    /// </summary>
+    private string? RunWithFaults(FaultInjector faults, IPortConnection connection, string statement, FaultOperation operation)
+    {
+        lock (_operationGate)
+        {
+            var before = CaptureState();
+            string result = Run(statement, operation);
+            operation.Failed = result.StartsWith("ERR", StringComparison.Ordinal);
+            faults.Dispatched(operation, result);
+
+            if (faults.Claim(FaultStage.Dispatcher, operation) is { } hit)
+            {
+                byte[] reply = Wire.GetBytes(result + ";\r\n");
+                switch (hit.Kind)
+                {
+                    case FaultKind.ExecutionSuppressed:
+                        RestoreState(before);
+                        faults.Applied(hit, operation, "recognised, but neither executed nor answered");
+                        faults.Suppressed(connection, operation, reply, hit, "no reply: execution suppressed");
+                        return null;
+
+                    case FaultKind.ResponseWithoutExecution:
+                        RestoreState(before);
+                        faults.Applied(hit, operation, "answered as usual, nothing changed");
+                        return result;
+
+                    case FaultKind.ExecutionWithoutResponse:
+                        faults.Applied(hit, operation, "executed, never answered");
+                        faults.Completed(operation, result);
+                        faults.Suppressed(connection, operation, reply, hit, "no reply: execution without response");
+                        return null;
+
+                    case FaultKind.ExecutionDelayed:
+                    {
+                        int delay = hit.Spec.DelayMs ?? FaultCatalog.Defaults.DelayMs;
+                        RestoreState(before);
+                        faults.Applied(hit, operation, $"answered now, takes effect in {delay} ms");
+                        faults.Schedule(delay, () =>
+                        {
+                            lock (_operationGate)
+                            {
+                                string late = Run(statement, null);
+                                faults.Completed(operation, $"delayed execution took effect: {late}");
+                            }
+                        });
+                        return result;
+                    }
+
+                    case FaultKind.BoardReset:
+                        faults.Applied(hit, operation, "board reset: command lost, volatile state wiped");
+                        Reboot();
+                        faults.Suppressed(connection, operation, reply, hit, "no reply: the board reset");
+                        return null;
+
+                    case FaultKind.PowerLoss:
+                        RestoreState(before);
+                        faults.Install(hit, FaultTarget.Board, operation);
+                        faults.Suppressed(connection, operation, reply, hit, "no reply: the board lost power");
+                        Touch();
+                        return null;
+
+                    default:
+                        faults.FailedToApply(hit, operation, "not an execution fault on PCB-A");
+                        break;
+                }
+            }
+
+            if (operation.Noop || operation.Failed) return result;
+
+            // A component fault is installed by the first command that drives the component.
+            if (faults.Claim(FaultStage.Execution, operation) is { } component)
+            {
+                string[]? frozen = component.Kind == FaultKind.LcdFrozen
+                    ? faults.EffectiveLcd(LcdPanel.Layout(before.Lcd.Displayed, _lcd.Columns, _lcd.Rows))
+                    : null;
+                faults.Install(component, component.Spec.Target, operation, frozenLines: frozen);
+                Touch();
+            }
+
+            faults.Completed(operation, result);
+            return result;
+        }
+    }
+
+    private sealed record DeviceState(IndicatorState Lights, LcdState Lcd);
+
+    private DeviceState CaptureState()
+    {
+        lock (Gate) return new DeviceState(_lights.Capture(), _lcd.Capture());
+    }
+
+    private void RestoreState(DeviceState state)
+    {
+        lock (Gate)
+        {
+            _lights.Restore(state.Lights);
+            _lcd.Restore(state.Lcd);
+        }
+        Touch();
+    }
+
+    /// <summary>Reply stage: the reply as bytes, corrupted if an ASCII protocol fault fires on it.</summary>
+    private static byte[] EncodeReply(FaultInjector faults, FaultOperation? operation, string result)
+    {
+        byte[] bytes = Wire.GetBytes(result + ";\r\n");
+        if (operation is null) return bytes;
+
+        if (faults.Claim(FaultStage.Encoder, operation, rule => AsciiResponseFaults.Applies(rule.Kind, result)) is not { } hit)
+            return bytes;
+
+        var (corrupted, detail) = AsciiResponseFaults.Apply(hit.Kind, hit.Spec, result, faults.RandomFor(hit.Rule));
+        faults.Applied(hit, operation, detail, corrupted);
+        return corrupted;
     }
 
     /// <summary>Every response is one <c>;</c>-terminated line, so a client can frame replies exactly like commands.</summary>
@@ -205,18 +431,29 @@ public sealed class PcbADevice : PcbDevice
         return text.Replace(';', ',').Replace('\r', ' ').Replace('\n', ' ');
     }
 
-    private string Execute(string statement)
+    /// <summary>
+    /// The dispatcher. With an <paramref name="operation"/>, it also records what the statement
+    /// addresses as it works that out, so fault rules match on the board's own understanding.
+    /// </summary>
+    private string Execute(string statement, FaultOperation? operation)
     {
-        if (TryMatchKeyword(statement, "LIGHT", out int rest)) return ExecuteLight(statement, rest);
-        if (TryMatchKeyword(statement, "LCD", out rest)) return ExecuteLcd(statement, rest);
-        if (TryMatchKeyword(statement, "PANEL", out rest)) return ExecutePanel(statement, rest);
-        if (TryMatchKeyword(statement, "SYS", out rest)) return ExecuteSys(statement, rest);
+        if (TryMatchKeyword(statement, "LIGHT", out int rest)) return ExecuteLight(statement, rest, Named(operation, "LIGHT"));
+        if (TryMatchKeyword(statement, "LCD", out rest)) return ExecuteLcd(statement, rest, operation);
+        if (TryMatchKeyword(statement, "PANEL", out rest)) return ExecutePanel(statement, rest, operation);
+        if (TryMatchKeyword(statement, "SYS", out rest)) return ExecuteSys(statement, rest, operation);
 
+        Named(operation, statement.Split(' ')[0].ToUpperInvariant());
         return Error("UNKNOWN_CMD", statement.Split(' ')[0]);
     }
 
+    private static FaultOperation? Named(FaultOperation? operation, string command)
+    {
+        if (operation is not null) operation.Command = command;
+        return operation;
+    }
+
     // LIGHT[<idx>] <rgba> <state>[ <ms>]
-    private string ExecuteLight(string statement, int index)
+    private string ExecuteLight(string statement, int index, FaultOperation? operation)
     {
         if (!AsciiSyntax.TryExtractBlock(statement, index, '[', ']', out string inner, out int after))
             return Error("SYNTAX", "expected LIGHT[<index>]");
@@ -226,6 +463,8 @@ public sealed class PcbADevice : PcbDevice
 
         if (!IndicatorPanel.IsValidIndex(led))
             return Error("RANGE", $"index {led} outside 0..{IndicatorPanel.Count - 1}");
+
+        operation?.Leds.Add(led);
 
         var args = AsciiSyntax.SplitAll(statement[after..]);
         if (args.Count is not (2 or 3))
@@ -253,9 +492,10 @@ public sealed class PcbADevice : PcbDevice
         return Ok();
     }
 
-    private string ExecuteLcd(string statement, int index)
+    private string ExecuteLcd(string statement, int index, FaultOperation? operation)
     {
         string sub = ReadWord(statement, ref index).ToUpperInvariant();
+        if (Named(operation, $"LCD {sub}".TrimEnd()) is { } named) named.Lcd = true;
 
         switch (sub)
         {
@@ -274,6 +514,7 @@ public sealed class PcbADevice : PcbDevice
                     return Error("RANGE", $"slot {slot} outside 0..{LcdPanel.SlotCount - 1}");
 
                 string text = args.Count > 1 ? AsciiSyntax.Unescape(args[1]) : "";
+                if (operation is not null) operation.Noop = Simplified;
                 return Update(() => _lcd.Save(slot, text), when: !Simplified);
             }
 
@@ -288,6 +529,7 @@ public sealed class PcbADevice : PcbDevice
                 if (!LcdPanel.IsValidSlot(slot))
                     return Error("RANGE", $"slot {slot} outside 0..{LcdPanel.SlotCount - 1}");
 
+                if (operation is not null) operation.Noop = Simplified;
                 return Update(() => _lcd.Load(slot), when: !Simplified);
             }
 
@@ -339,9 +581,10 @@ public sealed class PcbADevice : PcbDevice
         }
     }
 
-    private string ExecutePanel(string statement, int index)
+    private string ExecutePanel(string statement, int index, FaultOperation? operation)
     {
         string sub = ReadWord(statement, ref index).ToUpperInvariant();
+        if (Named(operation, $"PANEL {sub}".TrimEnd()) is { } named) named.Noop = _panel is null;
 
         // CLR is the only one whose argument block is optional.
         bool hasBlock = AsciiSyntax.TryExtractBlock(statement, index, '<', '>', out string inner, out int after);
@@ -423,9 +666,14 @@ public sealed class PcbADevice : PcbDevice
         return Ok();
     }
 
-    private string ExecuteSys(string statement, int index)
+    private string ExecuteSys(string statement, int index, FaultOperation? operation)
     {
         string sub = ReadWord(statement, ref index).ToUpperInvariant();
+        if (Named(operation, $"SYS {sub}".TrimEnd()) is { } named)
+        {
+            named.Query = sub is "PING" or "ID" or "STAT";
+            named.AllLeds = named.Lcd = sub == "RESET";
+        }
         if (RequireEnd(statement, index) is { } trailing) return trailing;
 
         switch (sub)

@@ -77,6 +77,15 @@ public sealed class IndicatorPanel
         return expired;
     }
 
+    /// <summary>A copy of every LED and its pending timeout, so an operation can be undone exactly.</summary>
+    public IndicatorState Capture() => new([.. _leds], [.. _deadlines]);
+
+    public void Restore(IndicatorState state)
+    {
+        state.Leds.CopyTo(_leds, 0);
+        state.Deadlines.CopyTo(_deadlines, 0);
+    }
+
     public LedState[] Snapshot()
     {
         long now = Environment.TickCount64;
@@ -87,3 +96,5 @@ public sealed class IndicatorPanel
         return leds;
     }
 }
+
+public sealed record IndicatorState(LedState[] Leds, long[] Deadlines);
