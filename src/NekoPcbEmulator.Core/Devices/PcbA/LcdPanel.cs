@@ -62,15 +62,18 @@ public sealed class LcdPanel
     /// anything longer than a row wraps, and content past the last row is dropped — the same
     /// visible behaviour as a real module with no scrolling.
     /// </summary>
-    public string[] RenderLines()
+    public string[] RenderLines() => Layout(Displayed, Columns, Rows);
+
+    /// <summary>Lays <paramref name="displayed"/> out on a <paramref name="columns"/> x <paramref name="rows"/> grid.</summary>
+    public static string[] Layout(string displayed, int columns, int rows)
     {
-        var lines = new string[Rows];
+        var lines = new string[rows];
         Array.Fill(lines, "");
 
         int row = 0;
-        foreach (string source in Displayed.Replace("\r\n", "\n").Split('\n'))
+        foreach (string source in displayed.Replace("\r\n", "\n").Split('\n'))
         {
-            if (row >= Rows) break;
+            if (row >= rows) break;
 
             if (source.Length == 0)
             {
@@ -78,14 +81,26 @@ public sealed class LcdPanel
                 continue;
             }
 
-            for (int offset = 0; offset < source.Length && row < Rows; offset += Columns)
-                lines[row++] = source.Substring(offset, Math.Min(Columns, source.Length - offset));
+            for (int offset = 0; offset < source.Length && row < rows; offset += columns)
+                lines[row++] = source.Substring(offset, Math.Min(columns, source.Length - offset));
         }
 
         return lines;
     }
 
     public LcdSnapshot Snapshot() => new(RenderLines(), Loaded, [.. _slots]);
+
+    /// <summary>All three buffers, so an operation can be undone exactly.</summary>
+    public LcdState Capture() => new(Loaded, Displayed, [.. _slots]);
+
+    public void Restore(LcdState state)
+    {
+        Loaded = state.Loaded;
+        Displayed = state.Displayed;
+        state.Slots.CopyTo(_slots, 0);
+    }
 }
+
+public sealed record LcdState(string Loaded, string Displayed, string[] Slots);
 
 public readonly record struct LcdSnapshot(string[] Lines, string Loaded, string[] Slots);

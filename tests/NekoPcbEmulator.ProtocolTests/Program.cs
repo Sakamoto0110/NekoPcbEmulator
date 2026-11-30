@@ -36,6 +36,14 @@ internal static class Program
 
         try
         {
+            // The demonstration scenarios on their own, narrated step by step.
+            if (args.Contains("--fault-scenarios"))
+            {
+                var scenarios = new FaultScenarioCases(narrate: true);
+                scenarios.Run();
+                return Report("fault-scenarios", scenarios.Results);
+            }
+
             // Startup behaviour belongs to the application, so it needs the executable.
             if (args.Contains("--app"))
             {
@@ -82,6 +90,15 @@ internal static class Program
                 var pipes = new PipeCases();
                 pipes.Run();
                 cases.Results.AddRange(pipes.Results);
+
+                // Fault injection and observation, each case on its own isolated boards.
+                var faults = new FaultCases();
+                faults.Run();
+                cases.Results.AddRange(faults.Results);
+
+                var scenarios = new FaultScenarioCases(narrate: false);
+                scenarios.Run();
+                cases.Results.AddRange(scenarios.Results);
             }
             return Report(mode, cases.Results);
         }

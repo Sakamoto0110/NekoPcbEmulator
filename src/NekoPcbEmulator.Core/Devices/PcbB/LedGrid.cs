@@ -27,12 +27,19 @@ public sealed class LedGrid
     private readonly long[] _deadlines = new long[Count];
     private readonly int[] _durations = new int[Count];
 
+    /// <summary>
+    /// The colour each LED had when its on-time ran out, until it is set or cleared again. A
+    /// controller that ignores timeouts would have kept showing exactly this.
+    /// </summary>
+    private readonly Rgba?[] _expired = new Rgba?[Count];
+
     public static bool IsValidIndex(int index) => index >= 0 && index < Count;
 
     public static int IndexOf(int row, int column) => row * Columns + column;
 
     public void Set(int index, Rgba color, int durationMs)
     {
+        _expired[index] = null;
         _on[index] = true;
         _colors[index] = color;
         _durations[index] = durationMs;
@@ -41,6 +48,7 @@ public sealed class LedGrid
 
     public void Clear(int index)
     {
+        _expired[index] = null;
         _on[index] = false;
         _colors[index] = Rgba.Off;
         _deadlines[index] = 0;
@@ -61,7 +69,9 @@ public sealed class LedGrid
         for (int i = 0; i < Count; i++)
         {
             if (!_on[i] || _deadlines[i] == 0 || _deadlines[i] > now) continue;
+            var color = _colors[i];
             Clear(i);
+            _expired[i] = color;
             expired++;
         }
         return expired;
@@ -88,6 +98,39 @@ public sealed class LedGrid
         return cells;
     }
 
+    public Rgba? ExpiredColor(int index) => _expired[index];
+
+    /// <summary>A copy of the whole grid, so an operation can be undone exactly.</summary>
+    public GridState Capture() => new([.. _on], [.. _colors], [.. _deadlines], [.. _durations], [.. _expired]);
+
+    public void Restore(GridState state)
+    {
+        for (int i = 0; i < Count; i++) RestoreLed(state, i);
+    }
+
+    /// <summary>Puts one LED back as it was in <paramref name="state"/>.</summary>
+    public void RestoreLed(GridState state, int index)
+    {
+        _on[index] = state.On[index];
+        _colors[index] = state.Colors[index];
+        _deadlines[index] = state.Deadlines[index];
+        _durations[index] = state.Durations[index];
+        _expired[index] = state.Expired[index];
+    }
+
+    /// <summary>LEDs whose state differs between two captures, in index order.</summary>
+    public static List<int> Changed(GridState before, GridState after)
+    {
+        var changed = new List<int>();
+        for (int i = 0; i < Count; i++)
+        {
+            if (before.On[i] != after.On[i] || before.Colors[i] != after.Colors[i] ||
+                before.Deadlines[i] != after.Deadlines[i] || before.Durations[i] != after.Durations[i])
+                changed.Add(i);
+        }
+        return changed;
+    }
+
     public int LitCount()
     {
         int count = 0;
@@ -96,3 +139,5 @@ public sealed class LedGrid
         return count;
     }
 }
+
+public sealed record GridState(bool[] On, Rgba[] Colors, long[] Deadlines, int[] Durations, Rgba?[] Expired);

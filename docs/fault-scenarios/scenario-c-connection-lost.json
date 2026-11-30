@@ -1,0 +1,12 @@
+{
+  "name": "Scenario C - communication recovery",
+  "description": "Both boards: the link drops on the third request and stays down for 3 s, refusing new connections, then comes back by itself. A consumer that reconnects with a backoff recovers.",
+  "boards": {
+    "PCB-A": [
+      { "kind": "ConnectionLost", "mode": "NthOccurrence", "count": 3, "effectDurationMs": 3000 }
+    ],
+    "PCB-B": [
+      { "kind": "ConnectionLost", "mode": "NthOccurrence", "count": 3, "effectDurationMs": 3000 }
+    ]
+  }
+}

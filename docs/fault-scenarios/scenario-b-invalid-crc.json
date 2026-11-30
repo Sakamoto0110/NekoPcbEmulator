@@ -1,0 +1,10 @@
+{
+  "name": "Scenario B - binary protocol integrity",
+  "description": "PCB-B: the next LED_SET arrives with a damaged CRC, so the board's own parser answers NAK BAD_CHECKSUM; the one after it gets a reply whose CRC is stale, so the consumer's parser must reject it. Everything after that is clean.",
+  "boards": {
+    "PCB-B": [
+      { "kind": "InvalidCrc", "command": "LED_SET", "direction": "Inbound", "mode": "OneShot" },
+      { "kind": "InvalidCrc", "command": "LED_SET", "mode": "NthOccurrence", "count": 2 }
+    ]
+  }
+}

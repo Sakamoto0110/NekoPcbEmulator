@@ -153,9 +153,9 @@ public sealed class PcbBCanvas : PcbCanvas
             _snapshot.Errors > 0 ? PcbPalette.Warn : PcbPalette.Readout,
             RectangleF.Inflate(StatusPlate, -8, -5));
 
-        for (int index = 0; index < LedGrid.Count && index < _snapshot.Cells.Length; index++)
+        for (int index = 0; index < LedGrid.Count && index < _snapshot.EffectiveCells.Length; index++)
         {
-            var cell = _snapshot.Cells[index];
+            var cell = _snapshot.EffectiveCells[index];
             var center = Center(index);
 
             BoardPainter.DrawLed(g, center, LedRadius, cell.On ? cell.Color : Rgba.Off);
