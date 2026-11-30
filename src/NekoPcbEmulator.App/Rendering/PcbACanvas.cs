@@ -69,7 +69,7 @@ public sealed class PcbACanvas : PcbCanvas
                 LedBounds(center),
                 PcbACommands.Light(index))),
 
-            new Hotspot("LCD1 · character LCD 20x4", LcdModule, PcbACommands.Lcd(includeSlots: true), CornerRadius: 9f),
+            new Hotspot("LCD1 · character LCD 20x4", LcdModule, PcbACommands.Lcd(simplified: false), CornerRadius: 9f),
             new Hotspot("U1 · controller", Mcu, PcbACommands.System(), CornerRadius: 3f),
         ];
     }

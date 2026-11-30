@@ -38,10 +38,30 @@ public static class PcbACommands
     }
 
     /// <summary>
-    /// Commands for the character LCD. The memory slot commands are only offered where the
-    /// board has slots; on the simplified build they would be accepted and do nothing.
+    /// Commands for the character LCD. The simplified build has no memory, so it gets the two
+    /// that matter there: show text right away, and clear it. Staging and the slot commands
+    /// stay on the wire for it but are not offered.
     /// </summary>
-    public static IReadOnlyList<CommandSpec> Lcd(bool includeSlots) => includeSlots ? [.. Display(), .. Slots()] : Display();
+    public static IReadOnlyList<CommandSpec> Lcd(bool simplified) => simplified ? Direct() : [.. Display(), .. Slots()];
+
+    private static IReadOnlyList<CommandSpec> Direct() =>
+    [
+        new CommandSpec(
+            "LCD SHOW — show text now",
+            "LCD SHOW<...>;  ·  puts the text straight on the glass",
+            [new CommandField("Text", FieldKind.Text, "hello world", Hint: @"\n breaks a line, \; is a literal semicolon")],
+            v => Wire.GetBytes(ShowStatement(v)),
+            ShowStatement),
+
+        new CommandSpec(
+            "LCD CLR — blank the glass",
+            "LCD CLR;  ·  a bare LCD SHOW; brings the text back",
+            [],
+            _ => Wire.GetBytes("LCD CLR;"),
+            _ => "LCD CLR;"),
+    ];
+
+    private static string ShowStatement(IReadOnlyList<string> v) => $"LCD SHOW<{Escape(v[0])}>;";
 
     private static IReadOnlyList<CommandSpec> Display() =>
     [

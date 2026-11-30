@@ -241,26 +241,43 @@ checkbox **Simplified mode** no card da PCB-A no launcher (com a placa desligada
 `--simplified` na linha de comando. Trocar de montagem reinicia a placa.
 
 O protocolo é o mesmo: nenhum comando some e o formato das respostas não muda. O que falta na
-placa vira **no-op**: o comando é parseado e validado exatamente como na montagem completa,
-então recebe o mesmo `OK` ou o mesmo `ERR`, mas um comando válido não tem efeito.
+placa vira **NO-OP**: o comando continua sendo parseado e validado como na montagem completa,
+então um erro de sintaxe ou de faixa ainda dá o mesmo `ERR`, mas um comando válido responde
+`OK` e não faz nada.
+
+Sem memória, o LCD ganha um atalho: **`LCD SHOW` aceita o texto e o mostra direto**, sem passar
+por `LCD TEXT`. O texto também fica no staging, então `LCD CLR; LCD SHOW;` o traz de volta.
+
+```
+LCD SHOW<<TXT:string>>;              // texto -> tela, direto (só no modo simplificado)
+LCD CLR;                             // apaga a tela
+```
 
 | | completa | simplificada |
 |---|---|---|
 | LCD | 20x4, 5 slots | 27x8, sem slots |
-| `LCD TEXT` / `SHOW` / `CLR` | iguais | iguais; wrap em 27 colunas, corte depois da 8ª linha |
-| `LCD SAVE` / `LCD LOAD` | gravam / carregam slot | validados (slot em 0..4), sem efeito |
-| `PANEL ...` | desenham no painel 360x120 | validados, sem efeito |
+| `LCD SHOW<texto>` | `ERR SYNTAX` | mostra o texto direto |
+| `LCD SHOW` | staging → tela | staging → tela |
+| `LCD TEXT` | texto → staging | texto → staging |
+| `LCD CLR` | apaga a tela | apaga a tela |
+| `LCD SAVE` / `LCD LOAD` | gravam / carregam slot | NO-OP |
+| `PANEL ...` | desenham no painel 360x120 | NO-OP |
 | `SYS ID` | `LCD=20x4x5 PANEL=360x120` | `LCD=27x8x0 PANEL=0x0` |
 | `LIT` em `SYS STAT` | pixels acesos do painel | sempre `0` |
+
+No LCD simplificado, linhas maiores que 27 colunas fazem wrap e o que passar da 8ª linha é
+descartado.
 
 Um zero em `SYS ID` indica periférico ausente: é por ele que um cliente descobre em qual
 montagem está falando.
 
 ```
 SYS ID;                                            -> OK PCB-A ASCII/1.1 LIGHTS=16 LCD=27x8x0 PANEL=0x0;
-LCD SAVE<0, BOOT OK>;                              -> OK;      nada é gravado
+LCD SHOW<linha 1\nlinha 2>;                        -> OK;      aparece na tela na hora
+LCD CLR;                                           -> OK;
+LCD SAVE<0, BOOT OK>;                              -> OK;      NO-OP
 LCD LOAD<7>;                                       -> ERR RANGE slot 7 outside 0..4;
-PANEL RECT<10, 10, 100, 50, 0x00FF80FF, true>;     -> OK;      nada é desenhado
+PANEL RECT<10, 10, 100, 50, 0x00FF80FF, true>;     -> OK;      NO-OP
 PANEL RECT<0, 0, 1, 1, bad>;                       -> ERR BAD_ARGS bad rgba 'bad';
 ```
 

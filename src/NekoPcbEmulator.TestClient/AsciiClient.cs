@@ -109,9 +109,8 @@ internal static class AsciiClient
 
         if (simplified)
         {
-            // Stage, then publish.
-            await SendAsync(stream, "LCD TEXT<PCB-A READY>", ct);
-            await SendAsync(stream, "LCD SHOW", ct);
+            // With no memory to stage from, SHOW takes the text and puts it on the glass directly.
+            await SendAsync(stream, "LCD SHOW<PCB-A READY>", ct);
             await Task.Delay(600, ct);
 
             // This build has no memory slots: SAVE and LOAD are answered OK and change nothing.
@@ -209,7 +208,7 @@ internal static class AsciiClient
             string bar = new string('#', frame % (columns + 1)).PadRight(columns, '.');
 
             var batch = new StringBuilder();
-            batch.Append($@"LCD TEXT<PCB-A ONLINE\n\n{row}\n\nframe {frame,3}\n{bar}>;LCD SHOW;");
+            batch.Append($@"LCD SHOW<PCB-A ONLINE\n\n{row}\n\nframe {frame,3}\n{bar}>;");
             batch.Append($"LIGHT[{frame % 16}] 0x{(frame * 13 % 256):X2}80FFFF true 300;");
 
             await stream.WriteAsync(Wire.GetBytes(batch.ToString()), ct);

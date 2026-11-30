@@ -304,10 +304,29 @@ public sealed class PcbADevice : PcbDevice
             }
 
             case "SHOW":
+            {
+                // The simplified build has no memory to stage from, so SHOW can carry the text
+                // itself and put it on the glass in one step. It still lands in staging too,
+                // so CLR followed by a bare SHOW brings it back, as with TEXT.
+                if (Simplified && statement.AsSpan(index).TrimStart().StartsWith("<"))
+                {
+                    if (!AsciiSyntax.TryExtractBlock(statement, index, '<', '>', out string inner, out int after))
+                        return Error("SYNTAX", "expected LCD SHOW<text>");
+                    if (RequireEnd(statement, after) is { } trailing) return trailing;
+
+                    string text = AsciiSyntax.Unescape(inner);
+                    return Update(() =>
+                    {
+                        _lcd.SetText(text);
+                        _lcd.Show();
+                    });
+                }
+
                 if (RequireEnd(statement, index) is { } showTrailing) return showTrailing;
                 lock (Gate) _lcd.Show();
                 Touch();
                 return Ok();
+            }
 
             case "CLR":
                 if (RequireEnd(statement, index) is { } clrTrailing) return clrTrailing;

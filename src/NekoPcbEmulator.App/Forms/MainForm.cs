@@ -45,7 +45,7 @@ public sealed class MainForm : Form
         string[] boardPorts = [_startup.ComPortA, _startup.ComPortB];
         _cardA = new PcbCard(_hostA, "4x4 RGBA indicators with auto-off · character LCD 20x4 with 5 slots\n360x120 RGBA pixel panel (POINT / LINE / RECT)", boardPorts)
         {
-            SimplifiedSummary = "4x4 RGBA indicators with auto-off · character LCD 27x8\nno memory slots or pixel panel: their commands are no-ops",
+            SimplifiedSummary = "4x4 RGBA indicators with auto-off · character LCD 27x8\nLCD SHOW<text> shows text directly · slot and panel commands are NO-OPs",
         };
         _cardB = new PcbCard(_hostB, "5x5 addressable matrix over a ribbon bus\nper-LED colour and on-time, CRC16 framing", boardPorts);
 
