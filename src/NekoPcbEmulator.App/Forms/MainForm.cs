@@ -254,7 +254,7 @@ public sealed class MainForm : Form
         else
         {
             canvas = new PcbBCanvas(host);
-            size = new Size(712, 766);
+            size = new Size(712, 790);
         }
 
         var window = new PcbWindow(host, canvas, size);
